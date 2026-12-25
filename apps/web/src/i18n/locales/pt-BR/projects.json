@@ -3039,6 +3039,7 @@
 				"headerKeyPlaceholder": "Nome do cabeçalho",
 				"headerValuePlaceholder": "Valor",
 				"addHeader": "Adicionar cabeçalho",
+				"secretsHint": "Os valores de cabeçalho e o corpo salvos ficam ocultos e aparecem como ***. Deixe *** para mantê-los. Ao alterar a URL, é preciso informá-los novamente.",
 				"bodyLabel": "Corpo",
 				"waitMinutesLabel": "Espera (minutos)",
 				"waitMinutesHint": "Por quanto tempo pausar aqui antes de continuar para o próximo nó.",

@@ -3039,6 +3039,7 @@
 				"headerKeyPlaceholder": "Nombre de la cabecera",
 				"headerValuePlaceholder": "Valor",
 				"addHeader": "Añadir cabecera",
+				"secretsHint": "Los valores de cabecera y el cuerpo guardados están ocultos y se muestran como ***. Deja *** para conservarlos. Si cambias la URL, tendrás que volver a introducirlos.",
 				"bodyLabel": "Cuerpo",
 				"waitMinutesLabel": "Espera (minutos)",
 				"waitMinutesHint": "Cuánto tiempo pausar aquí antes de continuar al siguiente nodo.",

@@ -3036,6 +3036,7 @@
 				"headerKeyPlaceholder": "ヘッダー名",
 				"headerValuePlaceholder": "値",
 				"addHeader": "ヘッダーを追加",
+				"secretsHint": "保存されたヘッダー値と本文は非表示になり、*** と表示されます。そのまま *** にしておくと保持されます。URL を変更する場合は、再入力が必要です。",
 				"bodyLabel": "本文",
 				"waitMinutesLabel": "待機時間(分)",
 				"waitMinutesHint": "次のノードに進む前にここで待機する時間です。",

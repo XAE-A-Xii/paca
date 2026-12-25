@@ -289,7 +289,8 @@ services:
       STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID?STORAGE_ACCESS_KEY_ID is required — set it in your .env file (openssl rand -hex 16)}
       STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY?STORAGE_SECRET_ACCESS_KEY is required — set it in your .env file (openssl rand -hex 32)}
       STORAGE_USE_SSL: ${STORAGE_USE_SSL:-false}
-      # 64-char hex string for encrypting plugin secrets at rest.
+      # 64-char hex string for encrypting stored secrets. Without it the API refuses
+      # to save them.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       # Plugins approved in advance to read ENCRYPTION_KEY. Empty by default:
       # an administrator approves each plugin when installing it.

@@ -257,6 +257,30 @@ class ExternalValkeyTests(unittest.TestCase):
         for name in names[1:]:
             self.assertGreaterEqual(len(values[name].strip("'\"")), 32, name)
 
+    def test_upgrade_adds_a_missing_encryption_key_and_keeps_it(self):
+        self.run_script("install.sh")
+        env_file = self.install_dir / ".env"
+
+        def key():
+            return [
+                line.split("=", 1)[1]
+                for line in env_file.read_text().splitlines()
+                if line.startswith("ENCRYPTION_KEY=")
+            ]
+
+        for blank in ("ENCRYPTION_KEY=\n", ""):
+            with self.subTest(blank=blank):
+                lines = env_file.read_text().splitlines(keepends=True)
+                env_file.write_text(
+                    "".join(x for x in lines if not x.startswith("ENCRYPTION_KEY=")) + blank
+                )
+                self.run_script("upgrade.sh")
+                generated = key()
+                self.assertEqual(len(generated), 1)
+                self.assertRegex(generated[0], r"^[a-f0-9]{64}$")
+                self.run_script("upgrade.sh")
+                self.assertEqual(key(), generated)
+
     def test_upgrade_accepts_an_existing_unquoted_url(self):
         self.run_script("install.sh")
         url = "redis://cache.example.test:6379/3"

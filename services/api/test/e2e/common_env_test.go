@@ -36,6 +36,7 @@ import (
 	"github.com/Paca-AI/api/internal/platform/cache"
 	"github.com/Paca-AI/api/internal/platform/database"
 	"github.com/Paca-AI/api/internal/platform/messaging"
+	"github.com/Paca-AI/api/internal/platform/secret"
 	"github.com/Paca-AI/api/internal/platform/storage"
 	jwttoken "github.com/Paca-AI/api/internal/platform/token"
 	pgRepo "github.com/Paca-AI/api/internal/repository/postgres"
@@ -251,13 +252,16 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	docService := docsvc.New(docRepo, projectRepo).WithViews(viewRepo)
 	docActivityService := docsvc.NewActivityService(activityLog, docRepo)
 	automationRepo := pgRepo.NewAutomationRepository(db)
-	automationService := automationsvc.New(automationRepo, taskRepo, projectRepo, publisher)
+	encryptor := e2eEncryptor(t)
+	automationService := automationsvc.New(automationRepo, taskRepo, projectRepo, publisher).WithEncryptor(encryptor)
 	pluginRepoForAgent := pgRepo.NewPluginRepository(db)
-	agentService := agentsvc.New(agentRepo, noopMemberCacheInvalidator{Service: projectService}, publisher, pluginRepoForAgent)
+	agentService := agentsvc.New(agentRepo, noopMemberCacheInvalidator{Service: projectService}, publisher, pluginRepoForAgent).
+		WithEncryptor(encryptor)
 	// No agent-runner behind it: creating an environment only writes the row
 	// and queues the provisioning command, which nothing here consumes.
 	environmentService := environmentsvc.New(pgRepo.NewEnvironmentRepository(db), "", "").
-		WithPublisher(publisher)
+		WithPublisher(publisher).WithEncryptor(encryptor)
+	projectService.WithEncryptor(encryptor)
 	var attachmentService *attachmentsvc.Service
 	fileRepo := pgRepo.NewFileRepository(db)
 	var fileHandler *handler.FileHandler
@@ -298,7 +302,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	// Empty public URL: the callback URL is derived from the request's
 	// Host, i.e. this test server's own address.
 	ssoService := ssosvc.New(pgRepo.NewSSORepository(db), redisRepo.NewSSOStateStore(redisClient, 10*time.Minute),
-		userRepo, userService, authService, log).WithIPCheck(mfaService).WithPasswordPolicy(mfaService)
+		userRepo, userService, authService, log).WithEncryptor(encryptor).WithIPCheck(mfaService).WithPasswordPolicy(mfaService)
 	mfaService.WithSSOProviders(ssoService)
 	ssoHandler := handler.NewSSOHandler(ssoService, authHandler, "")
 	engine := router.New(router.Deps{
@@ -320,11 +324,10 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		Role:                handler.NewRoleHandler(roleService),
 		Roles:               roleRepo,
 		Project: handler.NewProjectHandler(projectService, authorizer,
-			// Same Jev wiring as bootstrap/app.go (nil encryptor: keys are
-			// stored as plaintext, as on an instance without ENCRYPTION_KEY),
-			// plus a plain transport so jev-config/test can reach a test's
-			// local fake Jev server, which the SSRF-safe default would reject.
-			handler.WithProjectJevConfigService(projectService, nil),
+			// Same Jev wiring as bootstrap/app.go, plus a plain transport so
+			// jev-config/test can reach a test's local fake Jev server, which the
+			// SSRF-safe default would reject.
+			handler.WithProjectJevConfigService(projectService, encryptor),
 			handler.WithProjectJevHTTPClient(&http.Client{Timeout: 10 * time.Second}),
 			handler.WithProjectStatsServices(taskService, userService),
 			handler.WithProjectsScoper(authorizer)),
@@ -358,7 +361,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 			WithMemberFinder(projectRepo).
 			WithBundleWriter(pgRepo.NewConfigBundleRepository(db)).
 			WithEnvironmentFinder(pgRepo.NewEnvironmentRepository(db)).
-			WithEncryptor(bundleEncryptor{})).WithAuthorizer(authorizer),
+			WithEncryptor(encryptor)).WithAuthorizer(authorizer),
 		Agent:        handler.NewAgentHandler(agentService, "", "", "").WithMemberRepo(projectRepo).WithActivityLister(activityLog).WithListScoper(authorizer),
 		Conversation: handler.NewConversationHandler(agentService).WithMemberRepo(projectRepo).WithConversationListScoper(authorizer),
 		// Only the list/read paths of exports are exercised: nothing here
@@ -649,3 +652,15 @@ func socketFromDockerContext() string {
 	host := meta.Endpoints["docker"].Host
 	return strings.TrimPrefix(host, "unix://")
 }
+
+// e2eEncryptor is the instance's ENCRYPTION_KEY.
+func e2eEncryptor(t *testing.T) *secret.Encryptor {
+	t.Helper()
+	enc, err := secret.NewEncryptor([]byte(e2eEncryptionKey))
+	if err != nil {
+		t.Fatalf("encryptor: %v", err)
+	}
+	return enc
+}
+
+const e2eEncryptionKey = "e2e-encryption-key-32-bytes-long"

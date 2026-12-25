@@ -249,10 +249,7 @@ func checkEnvVarDestination(a *agentdom.Agent, key string) error {
 
 // encryptKey encrypts plaintext if an encryptor is configured; otherwise returns plaintext unchanged.
 func (s *Service) encryptKey(plaintext string) (string, error) {
-	if s.encryptor == nil || plaintext == "" {
-		return plaintext, nil
-	}
-	return s.encryptor.Encrypt(plaintext)
+	return s.encryptor.Protect(plaintext)
 }
 
 // -------------------------------------------------------------------------
@@ -1400,6 +1397,13 @@ func (s *Service) AddMCPServer(ctx context.Context, agentID uuid.UUID, in agentd
 	if srv.Headers == nil {
 		srv.Headers = map[string]string{}
 	}
+	var err error
+	if srv.Env, err = s.sealMCPValues(srv.Env, nil); err != nil {
+		return nil, err
+	}
+	if srv.Headers, err = s.sealMCPValues(srv.Headers, nil); err != nil {
+		return nil, err
+	}
 	if err := s.repo.CreateMCPServer(ctx, srv); err != nil {
 		return nil, err
 	}
@@ -1431,10 +1435,14 @@ func (s *Service) UpdateMCPServer(ctx context.Context, agentID, serverID uuid.UU
 		srv.URL = in.URL
 	}
 	if in.Env != nil {
-		srv.Env = keepMaskedValues(in.Env, srv.Env)
+		if srv.Env, err = s.sealMCPValues(in.Env, srv.Env); err != nil {
+			return nil, err
+		}
 	}
 	if in.Headers != nil {
-		srv.Headers = keepMaskedValues(in.Headers, srv.Headers)
+		if srv.Headers, err = s.sealMCPValues(in.Headers, srv.Headers); err != nil {
+			return nil, err
+		}
 	}
 	if in.IsEnabled != nil {
 		srv.IsEnabled = *in.IsEnabled
@@ -1463,7 +1471,7 @@ func redirectsStoredMCPValues(srv *agentdom.AgentMCPServer, in agentdom.UpdateMC
 	return commandChanged && keepsStoredValue(in.Env, srv.Env)
 }
 
-// keepsStoredValue reports whether applying updated (see keepMaskedValues)
+// keepsStoredValue reports whether applying updated (see sealMCPValues)
 // would carry any stored value over. A nil map leaves them all in place.
 func keepsStoredValue(updated, stored map[string]string) bool {
 	for k, old := range stored {
@@ -1477,18 +1485,24 @@ func keepsStoredValue(updated, stored map[string]string) bool {
 	return false
 }
 
-// keepMaskedValues returns updated with every agentdom.MaskedValue replaced by
-// the stored value of the same name. API reads mask all values, so a client that
-// sends a map back unchanged must not overwrite the secrets with the mask.
-func keepMaskedValues(updated, stored map[string]string) map[string]string {
+// sealMCPValues returns updated encrypted for storage, keeping the stored value
+// wherever updated holds agentdom.MaskedValue for the same name. API reads mask
+// all values, so a client that sends a map back unchanged must not overwrite
+// the secrets with the mask.
+func (s *Service) sealMCPValues(updated, stored map[string]string) (map[string]string, error) {
 	out := make(map[string]string, len(updated))
 	for k, v := range updated {
 		if old, ok := stored[k]; ok && v == agentdom.MaskedValue {
-			v = old
+			out[k] = old
+			continue
 		}
-		out[k] = v
+		sealed, err := s.encryptor.Seal(v)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt MCP value %q: %w", k, err)
+		}
+		out[k] = sealed
 	}
-	return out
+	return out, nil
 }
 
 // DeleteMCPServer removes an MCP server after verifying ownership.

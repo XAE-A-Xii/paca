@@ -3036,6 +3036,7 @@
 				"headerKeyPlaceholder": "Tên tiêu đề",
 				"headerValuePlaceholder": "Giá trị",
 				"addHeader": "Thêm tiêu đề",
+				"secretsHint": "Giá trị header và nội dung body đã lưu được ẩn và hiển thị là ***. Giữ nguyên *** để giữ lại chúng. Khi đổi URL, bạn phải nhập lại.",
 				"bodyLabel": "Nội dung",
 				"waitMinutesLabel": "Thời gian chờ (phút)",
 				"waitMinutesHint": "Thời gian tạm dừng tại đây trước khi tiếp tục sang node kế tiếp.",

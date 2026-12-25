@@ -264,7 +264,10 @@ API keys and MCP header and env values are write-only, so whoever changes where 
 | Adding or replacing an endpoint, proxy or CA variable (`OPENAI_HOST`, `ANTHROPIC_BASE_URL`, `HTTPS_PROXY`, `SSL_CERT_FILE`, …) while a key is stored | `AGENT_ENV_VAR_REDIRECTS_API_KEY` |
 | An MCP server's `url` while keeping stored headers, or its `command`/`args` while keeping stored env values | `AGENT_MCP_SECRETS_REENTRY_REQUIRED` |
 | A project's Jev `base_url` without `api_key` | `PROJECT_JEV_API_KEY_REENTRY_REQUIRED` |
+| A `call_api` node's `url` while keeping stored header values or body | `AUTOMATION_SECRETS_REENTRY_REQUIRED` |
 | An SSO provider's `issuer_url` without `client_secret` | `SSO_CLIENT_SECRET_REENTRY_REQUIRED` |
+
+Secret values are encrypted at rest with `ENCRYPTION_KEY`. Without it, a request that would store one returns `503 ENCRYPTION_NOT_CONFIGURED`. MCP `url` and `args` are not secrets: anyone with `agents:read` can read them, so put credentials in `env` or `headers`.
 
 To point an agent at an endpoint that only a variable can express, remove the key, set the variable, then enter the key again. This does not contain the key inside the sandbox: whoever can change what the agent runs or is told can still read it there.
 

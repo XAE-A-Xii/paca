@@ -34,6 +34,7 @@ import (
 	ssodom "github.com/Paca-AI/api/internal/domain/sso"
 	taskdom "github.com/Paca-AI/api/internal/domain/task"
 	userdom "github.com/Paca-AI/api/internal/domain/user"
+	"github.com/Paca-AI/api/internal/platform/secret"
 	"github.com/Paca-AI/api/internal/transport/http/httpx"
 )
 
@@ -241,6 +242,10 @@ func statusAndCodeFor(err error) (int, apierr.Code) {
 		return http.StatusConflict, apierr.CodeMFAAlreadyEnabled
 	case errors.Is(err, mfadom.ErrNotEnabled):
 		return http.StatusConflict, apierr.CodeMFANotEnabled
+	case errors.Is(err, automationdom.ErrSecretsReentryRequired):
+		return http.StatusBadRequest, apierr.CodeAutomationSecretsReentryRequired
+	case errors.Is(err, secret.ErrNotConfigured):
+		return http.StatusServiceUnavailable, apierr.CodeEncryptionNotConfigured
 	case errors.Is(err, mfadom.ErrUnavailable):
 		return http.StatusServiceUnavailable, apierr.CodeMFAUnavailable
 	case errors.Is(err, mfadom.ErrPasskeyUnavailable):

@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "Yêu cầu quyền truy cập: {{keys}}",
-				"pending": "Cần bạn chấp thuận để đọc: {{keys}}",
+				"pending": "Cần bạn phê duyệt: {{keys}}",
 				"approve": "Chấp thuận",
-				"dialogTitle": "Cho phép truy cập dữ liệu nhạy cảm?",
-				"dialogDescription": "{{plugin}} yêu cầu đọc {{keys}}. Khóa này giải mã các bí mật mà Paca lưu trữ, bao gồm cả token của plugin khác. Chỉ cho phép nếu bạn tin tưởng tác giả plugin.",
+				"dialogTitle": "Cho phép các quyền này?",
+				"dialogDescription": "{{plugin}} yêu cầu những quyền sau. Chỉ cho phép nếu bạn tin tưởng tác giả plugin.",
 				"confirm": "Cho phép",
-				"cancel": "Hủy"
+				"cancel": "Hủy",
+				"capabilities": {
+					"encryptionKey": "khóa giải mã các bí mật mà Paca lưu trữ (ENCRYPTION_KEY)",
+					"sensitiveField": "dữ liệu bí mật trong {{field}}",
+					"anyHost": "gửi dữ liệu đến bất kỳ máy chủ nào trên internet",
+					"sendEmail": "gửi email qua bất kỳ máy chủ thư nào plugin chọn",
+					"passwordSetToken": "tạo mã để đặt mật khẩu của người dùng"
+				}
 			}
 		}
 	},

@@ -456,7 +456,7 @@ With Helm, step 2 needs the plugins volume still mounted, so run it before setti
 
 ## Outbound Requests
 
-`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host. Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
+`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host, once an administrator approves it (see [Permissions](marketplace.md#permissions), which also covers `requestedSensitiveFields`, `email.send` and `users.password_set_token.issue`). Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
 
 Redirects are followed. Only the dial-time address check applies to them: a redirect target does not have to be in the manifest and may use `http`, as long as it does not resolve to a private or internal address.
 

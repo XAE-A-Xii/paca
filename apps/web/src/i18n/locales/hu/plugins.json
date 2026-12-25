@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "Hozzáférést kér ehhez: {{keys}}",
-				"pending": "Jóváhagyás szükséges az olvasásához: {{keys}}",
+				"pending": "Jóváhagyás szükséges ehhez: {{keys}}",
 				"approve": "Jóváhagyás",
-				"dialogTitle": "Engedélyezi a hozzáférést érzékeny adatokhoz?",
-				"dialogDescription": "A(z) {{plugin}} olvasni szeretné ezt: {{keys}}. Ez a kulcs visszafejti a Paca által tárolt titkokat, köztük más bővítmények tokenjeit. Csak akkor engedélyezze, ha megbízik a bővítmény szerzőjében.",
+				"dialogTitle": "Engedélyezi ezeket a jogosultságokat?",
+				"dialogDescription": "A(z) {{plugin}} a következőket kéri. Csak akkor engedélyezze, ha megbízik a bővítmény szerzőjében.",
 				"confirm": "Engedélyezés",
-				"cancel": "Mégse"
+				"cancel": "Mégse",
+				"capabilities": {
+					"encryptionKey": "a Paca által tárolt titkokat visszafejtő kulcs (ENCRYPTION_KEY)",
+					"sensitiveField": "a(z) {{field}} titkos adatai",
+					"anyHost": "adatok küldése bármely internetes kiszolgálónak",
+					"sendEmail": "e-mail küldése tetszőleges levelezőszerveren keresztül",
+					"passwordSetToken": "felhasználói jelszót beállító tokenek létrehozása"
+				}
 			}
 		}
 	},

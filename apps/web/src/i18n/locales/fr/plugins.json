@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "Demande l'accès à : {{keys}}",
-				"pending": "Attend votre approbation pour lire : {{keys}}",
+				"pending": "Votre approbation est requise pour : {{keys}}",
 				"approve": "Approuver",
-				"dialogTitle": "Autoriser l'accès à des données sensibles ?",
-				"dialogDescription": "{{plugin}} demande à lire {{keys}}. Cette clé déchiffre les secrets stockés par Paca, y compris les jetons d'autres plugins. N'acceptez que si vous faites confiance à l'auteur du plugin.",
+				"dialogTitle": "Accorder ces autorisations ?",
+				"dialogDescription": "{{plugin}} demande les accès suivants. N'acceptez que si vous faites confiance à l'auteur du plugin.",
 				"confirm": "Autoriser",
-				"cancel": "Annuler"
+				"cancel": "Annuler",
+				"capabilities": {
+					"encryptionKey": "la clé qui déchiffre les secrets stockés par Paca (ENCRYPTION_KEY)",
+					"sensitiveField": "les données secrètes de {{field}}",
+					"anyHost": "envoyer des données à n'importe quel hôte sur Internet",
+					"sendEmail": "envoyer des e-mails via le serveur de messagerie de son choix",
+					"passwordSetToken": "créer des jetons qui définissent le mot de passe d'un utilisateur"
+				}
 			}
 		}
 	},

@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "Requests access to: {{keys}}",
-				"pending": "Needs your approval to read: {{keys}}",
+				"pending": "Needs your approval for: {{keys}}",
 				"approve": "Approve",
-				"dialogTitle": "Allow access to sensitive data?",
-				"dialogDescription": "{{plugin}} asks to read {{keys}}. This key decrypts the secrets Paca stores, including other plugins' tokens. Allow it only if you trust the plugin's author.",
+				"dialogTitle": "Allow these permissions?",
+				"dialogDescription": "{{plugin}} asks for the following. Allow it only if you trust the plugin's author.",
 				"confirm": "Allow",
-				"cancel": "Cancel"
+				"cancel": "Cancel",
+				"capabilities": {
+					"encryptionKey": "the key that decrypts the secrets Paca stores (ENCRYPTION_KEY)",
+					"sensitiveField": "the secret data in {{field}}",
+					"anyHost": "sending data to any host on the internet",
+					"sendEmail": "sending email through any mail server it chooses",
+					"passwordSetToken": "creating tokens that set a user's password"
+				}
 			}
 		}
 	},

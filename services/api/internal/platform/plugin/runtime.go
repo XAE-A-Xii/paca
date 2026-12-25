@@ -1889,7 +1889,7 @@ func (r *Runtime) sensitiveTableColumns(callerSchema string, ref tableRef) (owne
 }
 
 // isRequestedSensitiveField reports whether caller's own manifest declares
-// wanting access to table.column, where owner is "" for a core field or the
+// wanting access to table.column, and an administrator approved it, where owner is "" for a core field or the
 // owning plugin's ID for a field declared sensitive in that plugin's own
 // SensitiveFields.
 func isRequestedSensitiveField(caller plugindom.Plugin, owner, table, col string) bool {
@@ -1904,7 +1904,7 @@ func isRequestedSensitiveField(caller plugindom.Plugin, owner, table, col string
 	}
 	for _, f := range caller.Manifest.Backend.RequestedSensitiveFields {
 		if strings.EqualFold(f, key) {
-			return true
+			return slices.Contains(caller.GrantedConfigKeys, plugindom.SensitiveFieldCapability(key))
 		}
 	}
 	return false
@@ -1999,7 +1999,7 @@ func (r *Runtime) checkWriteAllowed(caller plugindom.Plugin, sqlStr, funcName st
 			if isRequestedSensitiveField(caller, owner, ref.table, col) {
 				continue
 			}
-			return fmt.Errorf("%s: table %q has sensitive fields this plugin has not requested access to (declare requestedSensitiveFields in plugin.json)", funcName, ref.table)
+			return fmt.Errorf("%s: table %q has sensitive fields this plugin has no access to (declare requestedSensitiveFields in plugin.json and have an administrator approve them)", funcName, ref.table)
 		}
 	}
 	return nil
@@ -2845,7 +2845,7 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 			}
 
 			// Validate the target domain against the plugin's allowlist.
-			if !isAllowedFetchDomain(ctx, req.URL, p.Manifest.Backend.AllowedOutboundDomains, r.services.FetchPrivateHosts) {
+			if !isAllowedFetchDomain(ctx, req.URL, outboundDomains(p), r.services.FetchPrivateHosts) {
 				writeErr("fetch: domain not permitted by plugin manifest")
 				return
 			}
@@ -2855,7 +2855,7 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 			if httpClient == nil {
 				httpClient = &http.Client{Timeout: 30 * time.Second}
 			}
-			httpClient = withPrivateHostRedirectGuard(httpClient, p.Manifest.Backend.AllowedOutboundDomains, r.services.FetchPrivateHosts)
+			httpClient = withPrivateHostRedirectGuard(httpClient, outboundDomains(p), r.services.FetchPrivateHosts)
 
 			var bodyReader io.Reader
 			if req.Body != "" {
@@ -3031,6 +3031,19 @@ func isAllowedFetchDomain(ctx context.Context, rawURL string, allowed []string, 
 // fetchLookupIPAddr is a seam for tests, which need hostnames that resolve to
 // private addresses.
 var fetchLookupIPAddr = net.DefaultResolver.LookupIPAddr
+
+// outboundDomains is the fetch allowlist p may use: its manifest's, without
+// "*" unless an administrator approved calling any host.
+func outboundDomains(p plugindom.Plugin) []string {
+	if p.Manifest.Backend == nil {
+		return nil
+	}
+	allowed := p.Manifest.Backend.AllowedOutboundDomains
+	if slices.Contains(p.GrantedConfigKeys, plugindom.CapabilityAnyHost) {
+		return allowed
+	}
+	return slices.DeleteFunc(slices.Clone(allowed), func(a string) bool { return strings.TrimSpace(a) == "*" })
+}
 
 // manifestNamesHost reports whether allowed names host. host must already be
 // canonical (netguard.CanonicalHost); manifest entries are canonicalized here,

@@ -818,10 +818,16 @@ jobs:
       ]
     permissions:
       contents: write
+      id-token: write # keyless cosign signature of SHA256SUMS
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.2
+        with:
+          cosign-release: "v3.1.3"
 
       - name: Prepare assets
         run: |
@@ -859,6 +865,30 @@ jobs:
             Caddyfile \
             .env.production.example \
             --clobber
+
+      # One signed list of checksums covering everything users download from
+      # the release: the files above, the acp-bridge archives and the extension
+      # zip. The installers check it before using a file.
+      - name: Publish signed checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir checksums
+          gh release download "$TAG_NAME" --repo "${{ github.repository }}" --dir checksums \
+            --pattern 'paca-acp-bridge_*' --pattern paca-extension.zip
+          cp install.sh upgrade.sh install-acp-bridge.sh docker-compose.yml Caddyfile checksums/
+          cp .env.production.example checksums/
+          cd checksums
+          # A release download name never starts with a dot: GitHub renames
+          # .env.production.example to default.env.production.example.
+          mv .env.production.example default.env.production.example
+          sha256sum -- * > ../SHA256SUMS
+          cd ..
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          gh release upload "$TAG_NAME" --repo "${{ github.repository }}" \
+            SHA256SUMS SHA256SUMS.sigstore.json --clobber
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Promote release to "Latest"

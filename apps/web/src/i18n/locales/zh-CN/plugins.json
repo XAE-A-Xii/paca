@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "请求访问：{{keys}}",
-				"pending": "读取 {{keys}} 需要你的批准",
+				"pending": "需要您批准：{{keys}}",
 				"approve": "批准",
-				"dialogTitle": "允许访问敏感数据？",
-				"dialogDescription": "{{plugin}} 请求读取 {{keys}}。该密钥可解密 Paca 存储的机密信息，包括其他插件的令牌。仅当你信任插件作者时才允许。",
+				"dialogTitle": "允许这些权限？",
+				"dialogDescription": "{{plugin}} 请求以下权限。仅当您信任该插件的作者时才允许。",
 				"confirm": "允许",
-				"cancel": "取消"
+				"cancel": "取消",
+				"capabilities": {
+					"encryptionKey": "用于解密 Paca 所存密钥数据的密钥 (ENCRYPTION_KEY)",
+					"sensitiveField": "{{field}} 中的机密数据",
+					"anyHost": "向互联网上的任意主机发送数据",
+					"sendEmail": "通过其选择的任意邮件服务器发送电子邮件",
+					"passwordSetToken": "创建可设置用户密码的令牌"
+				}
 			}
 		}
 	},

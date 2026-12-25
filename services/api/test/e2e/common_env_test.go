@@ -366,7 +366,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		ProjectExport: handler.NewProjectExportHandler(exportsvc.New(
 			pgRepo.NewProjectExportRepository(db), projectRepo, projectRepo, taskRepo, sprintRepo,
 			docRepo, pgRepo.NewActivityRepository(db), nil, "", publisher, log)),
-		ProjectActivity: handler.NewProjectActivityHandler(activityLog, attachmentService),
+		ProjectActivity: handler.NewProjectActivityHandler(activityLog, attachmentService).WithListScoper(authorizer),
 		ServiceAccount: handler.NewServiceAccountHandler(
 			serviceaccountsvc.New(pgRepo.NewServiceAccountRepository(db)), apiKeyService),
 		Log: log,

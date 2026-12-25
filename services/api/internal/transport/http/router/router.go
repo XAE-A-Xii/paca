@@ -627,8 +627,8 @@ func New(deps Deps) http.Handler {
 					// agent doesn't have (see
 					// agentdom.Service.GetConversationForAgent's doc comment).
 					if deps.Conversation != nil {
-						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}", deps.Conversation.GetConversationForAgent)
-						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}/events", deps.Conversation.GetConversationEventsForAgent)
+						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}", deps.Conversation.GetConversationForAgent)
+						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}/events", deps.Conversation.GetConversationEventsForAgent)
 					}
 
 					// Global chat — chatting with a global agent from the home
@@ -1082,7 +1082,7 @@ func New(deps Deps) http.Handler {
 				// uploaded one.
 				if deps.ConfigBundle != nil {
 					r.Route("/config-bundles", func(r chi.Router) {
-						r.With(require.Project(iam.ActionAgentsRead), require.ConfigBundleExportAgents()).Post("/export", deps.ConfigBundle.ExportAgents)
+						r.With(require.Project(iam.ActionAgentsRead), require.ConfigBundleExport()).Post("/export", deps.ConfigBundle.ExportAgents)
 						r.With(require.Project(iam.ActionAgentsRead)).Post("/preview", deps.ConfigBundle.PreviewBundle)
 						// Apply creates agents with a membership and caller-supplied
 						// roles: the same gates as POST /agents (GHSA-xxc8-ggm7-vmxp).
@@ -1334,30 +1334,30 @@ func New(deps Deps) http.Handler {
 				if deps.Conversation != nil {
 					r.Route("/conversations", func(r chi.Router) {
 						r.With(require.Project(iam.ActionConversationsRead)).Get("/", deps.Conversation.ListConversations)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead)).Get("/{conversationId}", deps.Conversation.GetConversation)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead)).Get("/{conversationId}/events", deps.Conversation.ListConversationEvents)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/stop", deps.Conversation.StopConversation)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/pause", deps.Conversation.PauseConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/{conversationId}", deps.Conversation.GetConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/{conversationId}/events", deps.Conversation.ListConversationEvents)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite)).Post("/{conversationId}/stop", deps.Conversation.StopConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite)).Post("/{conversationId}/pause", deps.Conversation.PauseConversation)
 						// Write, like stop/pause: a retry dispatches a real
 						// agent turn.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/retry", deps.Conversation.RetryConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite), require.RetryEnvironment()).Post("/{conversationId}/retry", deps.Conversation.RetryConversation)
 						// Heartbeat deliberately stays Read: it's a passive
 						// "I'm still watching this" keep-alive (see
 						// Service.Heartbeat's doc comment) fired by any open tab,
 						// not a control action — a viewer legitimately watching a
 						// running conversation shouldn't cause it to idle-timeout
 						// out from under them.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead)).Post("/{conversationId}/heartbeat", deps.Conversation.Heartbeat)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Post("/{conversationId}/heartbeat", deps.Conversation.Heartbeat)
 						// Write, not Read: sending a message resumes/drives the
 						// conversation (dispatches a real agent turn), the same
 						// capability tier as stop/pause above — a viewer (read
 						// only) must not be able to steer a conversation just
 						// because they can see it.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/messages", deps.Conversation.SendConversationMessage)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite), require.ConversationEnvironment()).Post("/{conversationId}/messages", deps.Conversation.SendConversationMessage)
 						// Rename/delete — same Write tier as stop/pause/messages above.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), httpmw.RequireJSONContentType()).
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite), httpmw.RequireJSONContentType()).
 							Patch("/{conversationId}", deps.Conversation.UpdateConversation)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Delete("/{conversationId}", deps.Conversation.DeleteConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite)).Delete("/{conversationId}", deps.Conversation.DeleteConversation)
 					})
 				}
 			})

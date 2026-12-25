@@ -253,7 +253,7 @@ func Load() (*Config, error) {
 			PublicURL:          env("PUBLIC_URL", ""),
 			WebhookPublicURL:   env("GIT_WEBHOOK_PUBLIC_URL", ""),
 			PasskeyRPID:        env("PASSKEY_RP_ID", ""),
-			CORSAllowedOrigins: parseCommaList(env("CORS_ORIGINS", "*")),
+			CORSAllowedOrigins: parseCommaList(env("CORS_ORIGINS", "")),
 			AuthRateLimit:      authRateLimit,
 			TrustedProxyHops:   proxyHops,
 		},

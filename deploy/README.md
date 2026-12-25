@@ -101,7 +101,9 @@ prefixed `PACA_` are installer-only choices with no direct `.env` equivalent.
 | `GATEWAY_PORT` | Only used when serving plain HTTP | `80` |
 | `TRUSTED_PROXIES` | IPs/CIDRs of proxies or load balancers in front of the gateway, space-separated. See [Behind a proxy or load balancer](#behind-a-proxy-or-load-balancer) | none trusted |
 | `PUBLIC_URL` | Full public URL, no trailing slash | derived from the above |
-| `CORS_ORIGINS` | Comma-separated origins whose pages may open the live-update WebSocket with the session cookie, besides the host the request was sent to. Set it (in `.env`) when a proxy in front of Paca rewrites the `Host` header or the web app is served from another origin; `*` is not accepted | `PUBLIC_URL` |
+| `CORS_ORIGINS` | Comma-separated origins whose pages may open the live-update WebSocket with the session cookie, besides the host the request was sent to. Set it (in `.env`) when a proxy in front of Paca rewrites the `Host` header or the web app is served from another origin. The API also answers cross-origin browser requests from these origins only (by default from none); `*` is not accepted by the realtime service | `PUBLIC_URL` |
+| `HSTS_MAX_AGE` | `Strict-Transport-Security` max-age, sent only when the gateway itself serves TLS. See [Security headers](#security-headers) | `31536000` |
+| `CSP_SCRIPT_SOURCES` | Hosts, besides Paca's own, the web app may load plugin scripts from. See [Security headers](#security-headers) | `https:` |
 | `GIT_WEBHOOK_PUBLIC_URL` | Optional origin Git providers deliver webhooks to, when it differs from `PUBLIC_URL`. Existing hooks retain their URL: update each GitHub App's webhook URL or unlink and relink each repository, and remove any stale hooks | `PUBLIC_URL` |
 | `PASSKEY_RP_ID` | Optional WebAuthn relying-party ID for passkeys; override only to share passkeys across subdomains (use a parent domain of `PUBLIC_URL`'s host). Passkeys are off when `PUBLIC_URL` is unset, and changing this invalidates every registered passkey | host of `PUBLIC_URL` |
 | `PACA_WEB` | `bundled`/`external` | `bundled` |
@@ -202,6 +204,27 @@ Either way, certificates persist in the `caddy_data` volume across restarts.
 Without `SITE_ADDRESS` (or set to a bare port like `:80`), the gateway serves plain
 HTTP — the simplest option, and the right one when another proxy or load balancer in
 front of this server already terminates TLS.
+
+### Security headers
+
+The gateway sends a `Content-Security-Policy` with the web app: it runs the app's
+own scripts and no inline ones.
+
+- A plugin whose `remoteEntryUrl` is on another host loads from there. By default
+  any `https` host is allowed; name the hosts in `CSP_SCRIPT_SOURCES`
+  (`https://cdn.example.com`), or set it empty if all plugins are installed
+  locally (Helm: `gateway.cspScriptSources`).
+- When the gateway itself serves HTTPS it also sends
+  `Strict-Transport-Security`, except on `localhost`. Browsers apply it to that
+  host on **every port**, so environment port previews and other services on the
+  same host must be reachable over `https` too. `HSTS_MAX_AGE=0` makes browsers
+  drop it on their next visit (Helm: `gateway.hstsMaxAge`). A plain-HTTP install
+  never sends it, and behind a proxy that terminates TLS, set it on the proxy.
+- If you host the web app yourself instead of behind the gateway, send these
+  headers from that host.
+
+The `Caddyfile` is what sends them, so an existing install gets them when it
+takes the new one.
 
 ### Behind a proxy or load balancer
 

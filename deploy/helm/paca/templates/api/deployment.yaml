@@ -125,6 +125,8 @@ spec:
                   key: ENCRYPTION_KEY
             - name: PUBLIC_URL
               value: {{ .Values.publicUrl | quote }}
+            - name: CORS_ORIGINS
+              value: {{ .Values.api.corsOrigins | default "" | quote }}
             {{- if .Values.mcp.enabled }}
             # Remote MCP sign-in (Claude connectors). Needs an https publicUrl.
             - name: OAUTH_ENABLED

@@ -612,3 +612,21 @@ func TestLoad_OAuth(t *testing.T) {
 		}
 	})
 }
+
+func TestLoad_CORSOrigins(t *testing.T) {
+	for k, v := range map[string]string{
+		"JWT_SECRET": "secret", "DATABASE_URL": "postgres://test", "REDIS_URL": "redis://localhost:6379/0",
+		"ADMIN_USERNAME": "admin", "ADMIN_PASSWORD": "password",
+		"STORAGE_ACCESS_KEY_ID": "access-key", "STORAGE_SECRET_ACCESS_KEY": "secret-key",
+		"AI_AGENT_INTERNAL_KEY": "internal-key", "CORS_ORIGINS": "",
+	} {
+		t.Setenv(k, v)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(cfg.Server.CORSAllowedOrigins) != 0 {
+		t.Fatalf("CORSAllowedOrigins = %q, want none by default", cfg.Server.CORSAllowedOrigins)
+	}
+}

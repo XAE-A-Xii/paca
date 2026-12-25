@@ -220,7 +220,7 @@ func NewSafeHTTPClient(timeout time.Duration) *http.Client {
 // NewSafeHTTPClientWithPrivateHosts is NewSafeHTTPClient with the exception
 // described on PrivateHosts. The dial stays pinned to the IP it just checked.
 // A nil or empty hosts behaves exactly like NewSafeHTTPClient. Only the
-// paca.fetch client and the Jev API client (whose per-project base URL the
+// paca.fetch client (NewPluginFetchClient) and the Jev API client (whose per-project base URL the
 // operator may host on an internal gateway, JEV_PRIVATE_HOSTS) should use
 // this: the exception is an operator opt-in for their traffic, not a general
 // relaxation of the guard.
@@ -232,6 +232,17 @@ func NewSafeHTTPClientWithPrivateHosts(timeout time.Duration, hosts *PrivateHost
 	transport := NewSafeHTTPTransport()
 	transport.DialContext = newGuardedDialer(hosts).dialContext
 	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+// NewPluginFetchClient is the client behind paca.fetch: that of
+// NewSafeHTTPClientWithPrivateHosts, always connecting directly. Through an
+// environment proxy (HTTP_PROXY, HTTPS_PROXY) the dial guard only sees the
+// proxy's address, while the proxy resolves and connects to the plugin's
+// target itself, internal addresses included.
+func NewPluginFetchClient(timeout time.Duration, hosts *PrivateHosts) *http.Client {
+	client := NewSafeHTTPClientWithPrivateHosts(timeout, hosts)
+	client.Transport.(*http.Transport).Proxy = nil
+	return client
 }
 
 type allowedPrivateHostsKey struct{}

@@ -26,6 +26,15 @@ type fakeHandler struct {
 	startTurns []map[string]any
 	interrupts []string
 	pauses     []bool
+	answers    []map[string]any
+}
+
+func (h *fakeHandler) Waiting() []string { return []string{"conv-w"} }
+
+func (h *fakeHandler) AnswerPermission(msg map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answers = append(h.answers, msg)
 }
 
 func (h *fakeHandler) StartTurn(_ context.Context, msg map[string]any) {
@@ -352,5 +361,74 @@ func TestRunForeverReturnsAFatalCredentialError(t *testing.T) {
 		}
 	case <-time.After(testTimeout):
 		t.Fatal("RunForever did not return")
+	}
+}
+
+func TestHelloSaysTheBridgeCanAskForPermission(t *testing.T) {
+	ts := newTestServer(t)
+	client := New(ts.srv.URL, "agent-1", Token("tok"), "/workspace", testLogger(),
+		func(SendFunc) Handler { return &fakeHandler{} })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = client.RunForever(ctx) }()
+
+	hello := handshake(t, ts.accept(t))
+	if hello["type"] != "hello" || hello["agent_id"] != "agent-1" || hello["token"] != "tok" {
+		t.Fatalf("hello lost a field the server needs: %v", hello)
+	}
+	if got, _ := hello["capabilities"].([]any); len(got) != 1 || got[0] != "permission_requests" {
+		t.Fatalf("capabilities = %v, want [permission_requests]", hello["capabilities"])
+	}
+}
+
+func TestPingNamesTheConversationsThatWait(t *testing.T) {
+	ts := newTestServer(t)
+	client := New(ts.srv.URL, "agent-1", Token("tok"), "/workspace", testLogger(),
+		func(SendFunc) Handler { return &fakeHandler{} })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, ts.srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = client.ping(ctx, conn) }()
+	var ping map[string]any
+	if err := wsjson.Read(ctx, ts.accept(t), &ping); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ping["waiting"].([]any); ping["type"] != "ping" || len(got) != 1 || got[0] != "conv-w" {
+		t.Fatalf("ping = %v, want it to name conv-w", ping)
+	}
+}
+
+func TestPermissionAnswerReachesTheHandler(t *testing.T) {
+	ts := newTestServer(t)
+	handler := &fakeHandler{}
+	client := New(ts.srv.URL, "agent-1", Token("tok"), "/workspace", testLogger(),
+		func(SendFunc) Handler { return handler })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = client.RunForever(ctx) }()
+
+	conn := ts.accept(t)
+	handshake(t, conn)
+	want := map[string]any{"type": "permission_answer", "conversation_id": "c", "request_id": "r", "option_id": "yes"}
+	if err := wsjson.Write(ctx, conn, want); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(testTimeout)
+	for time.Now().Before(deadline) {
+		handler.mu.Lock()
+		n := len(handler.answers)
+		handler.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	handler.mu.Lock()
+	defer handler.mu.Unlock()
+	if len(handler.answers) != 1 || handler.answers[0]["request_id"] != "r" || handler.answers[0]["option_id"] != "yes" {
+		t.Fatalf("answers = %v", handler.answers)
 	}
 }

@@ -130,3 +130,20 @@ func TestClaudeCodeDefaultUsesCurrentAdapter(t *testing.T) {
 		t.Fatalf("command = %v, want %v", cmd, want)
 	}
 }
+
+func TestAskSettings(t *testing.T) {
+	for name, want := range map[string]struct{ mode, env string }{
+		"claude-code": {mode: "default"},
+		"codex":       {mode: "agent"},
+		"goose":       {env: "GOOSE_MODE=approve"},
+		"custom":      {},
+	} {
+		env := ""
+		if entries := AskEnv(name); len(entries) > 0 {
+			env = entries[0]
+		}
+		if AskMode(name) != want.mode || env != want.env {
+			t.Errorf("%s: mode %q, env %q; want %+v", name, AskMode(name), env, want)
+		}
+	}
+}

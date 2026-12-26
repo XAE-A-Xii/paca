@@ -86,6 +86,11 @@ func Fatal(err error) error { return fatal{err} }
 
 // Client is the bridge daemon's connection to one Paca instance.
 type Client struct {
+	// AllowInsecure permits an unencrypted connection to another machine;
+	// see CheckServerURL. Set it before RunForever.
+	AllowInsecure bool
+
+	server     string
 	url        string
 	agentID    string
 	credential Credential
@@ -106,6 +111,7 @@ func New(server, agentID string, credential Credential, workspace string, log *s
 		log = slog.Default()
 	}
 	c := &Client{
+		server:     server,
 		url:        toBridgeWSURL(server),
 		agentID:    agentID,
 		credential: credential,
@@ -148,6 +154,9 @@ func (c *Client) Send(ctx context.Context, msg map[string]any) error {
 // RunForever connects, reconnects with exponential backoff on any failure,
 // and dispatches inbound messages to the Handler until ctx is done.
 func (c *Client) RunForever(ctx context.Context) error {
+	if err := CheckServerURL(c.server, c.AllowInsecure); err != nil {
+		return err
+	}
 	// The sender ends with this function, which can return before ctx is done.
 	ctx, cancel := context.WithCancel(ctx)
 	senderDone := make(chan struct{})
@@ -191,7 +200,9 @@ func (c *Client) connectOnce(ctx context.Context) error {
 	}
 	hello["type"], hello["agent_id"] = "hello", c.agentID
 	c.log.Info("bridge: connecting", "url", c.url)
-	conn, _, err := websocket.Dial(ctx, c.url, nil)
+	conn, _, err := websocket.Dial(ctx, c.url, &websocket.DialOptions{
+		HTTPClient: dialClient(c.AllowInsecure),
+	})
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}

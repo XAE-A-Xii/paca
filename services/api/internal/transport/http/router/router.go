@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -125,9 +126,7 @@ type Deps struct {
 	OAuthConnectors *handler.OAuthConnectorHandler
 	Log             *slog.Logger
 	// CORSAllowedOrigins is the CORS allow-list — see corsMiddleware. A nil
-	// or empty slice (the zero value, so every existing caller of this
-	// struct literal keeps working unchanged) is treated the same as ["*"]:
-	// reflect Access-Control-Allow-Origin: * for every request.
+	// or empty slice (the zero value) allows no other origin.
 	CORSAllowedOrigins []string
 	// AuthRateLimit caps requests per minute per client IP on each public
 	// credential endpoint under /auth; refresh gets 3x. 0 (the zero value)
@@ -660,8 +659,8 @@ func New(deps Deps) http.Handler {
 					// agent doesn't have (see
 					// agentdom.Service.GetConversationForAgent's doc comment).
 					if deps.Conversation != nil {
-						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}", deps.Conversation.GetConversationForAgent)
-						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}/events", deps.Conversation.GetConversationEventsForAgent)
+						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}", deps.Conversation.GetConversationForAgent)
+						r.With(require.ConversationByID("conversationId", iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/me/conversations/{conversationId}/events", deps.Conversation.GetConversationEventsForAgent)
 					}
 
 					// Global chat — chatting with a global agent from the home
@@ -1119,7 +1118,7 @@ func New(deps Deps) http.Handler {
 				// uploaded one.
 				if deps.ConfigBundle != nil {
 					r.Route("/config-bundles", func(r chi.Router) {
-						r.With(require.Project(iam.ActionAgentsRead), require.ConfigBundleExportAgents()).Post("/export", deps.ConfigBundle.ExportAgents)
+						r.With(require.Project(iam.ActionAgentsRead), require.ConfigBundleExport()).Post("/export", deps.ConfigBundle.ExportAgents)
 						r.With(require.Project(iam.ActionAgentsRead)).Post("/preview", deps.ConfigBundle.PreviewBundle)
 						// Apply creates agents with a membership and caller-supplied
 						// roles: the same gates as POST /agents (GHSA-xxc8-ggm7-vmxp).
@@ -1375,30 +1374,30 @@ func New(deps Deps) http.Handler {
 				if deps.Conversation != nil {
 					r.Route("/conversations", func(r chi.Router) {
 						r.With(require.Project(iam.ActionConversationsRead)).Get("/", deps.Conversation.ListConversations)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead)).Get("/{conversationId}", deps.Conversation.GetConversation)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead)).Get("/{conversationId}/events", deps.Conversation.ListConversationEvents)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/stop", deps.Conversation.StopConversation)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/pause", deps.Conversation.PauseConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/{conversationId}", deps.Conversation.GetConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Get("/{conversationId}/events", deps.Conversation.ListConversationEvents)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite)).Post("/{conversationId}/stop", deps.Conversation.StopConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite)).Post("/{conversationId}/pause", deps.Conversation.PauseConversation)
 						// Write, like stop/pause: a retry dispatches a real
 						// agent turn.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/retry", deps.Conversation.RetryConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite), require.RetryEnvironment()).Post("/{conversationId}/retry", deps.Conversation.RetryConversation)
 						// Heartbeat deliberately stays Read: it's a passive
 						// "I'm still watching this" keep-alive (see
 						// Service.Heartbeat's doc comment) fired by any open tab,
 						// not a control action — a viewer legitimately watching a
 						// running conversation shouldn't cause it to idle-timeout
 						// out from under them.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead)).Post("/{conversationId}/heartbeat", deps.Conversation.Heartbeat)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsRead), require.ConversationAgent(iam.ActionConversationsRead)).Post("/{conversationId}/heartbeat", deps.Conversation.Heartbeat)
 						// Write, not Read: sending a message resumes/drives the
 						// conversation (dispatches a real agent turn), the same
 						// capability tier as stop/pause above — a viewer (read
 						// only) must not be able to steer a conversation just
 						// because they can see it.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Post("/{conversationId}/messages", deps.Conversation.SendConversationMessage)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite), require.ConversationEnvironment()).Post("/{conversationId}/messages", deps.Conversation.SendConversationMessage)
 						// Rename/delete — same Write tier as stop/pause/messages above.
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), httpmw.RequireJSONContentType()).
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite), httpmw.RequireJSONContentType()).
 							Patch("/{conversationId}", deps.Conversation.UpdateConversation)
-						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite)).Delete("/{conversationId}", deps.Conversation.DeleteConversation)
+						r.With(require.ProjectEntity("conversation", "conversationId", resConversation, iam.ActionConversationsWrite), require.ConversationAgent(iam.ActionConversationsWrite)).Delete("/{conversationId}", deps.Conversation.DeleteConversation)
 					})
 				}
 			})
@@ -1544,14 +1543,19 @@ func loggerMiddleware(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// corsMiddleware sets CORS headers per the given allow-list. An empty list,
-// or a list containing "*", reflects Access-Control-Allow-Origin: * for
-// every request (the historical default — permissive, tighten in production
-// by setting CORS_ORIGINS). Otherwise only an exact-match Origin gets
-// Access-Control-Allow-Origin echoed back; everything else gets no CORS
-// headers at all, so the browser blocks the response.
+// publicOAuthPathPattern matches the OAuth discovery, registration and token
+// endpoints, which browser-based clients call from their own origin and which
+// take no cookie.
+var publicOAuthPathPattern = regexp.MustCompile(`^/(\.well-known/oauth-(protected-resource(/mcp)?|authorization-server)|oauth/(register|token|revoke))$`)
+
+// corsMiddleware sets CORS headers per the given allow-list (CORS_ORIGINS).
+// By default it is empty and no other origin may read a response: the web app
+// is served from the API's own origin. "*" allows every origin (without
+// credentials); otherwise only an exact-match Origin gets
+// Access-Control-Allow-Origin echoed back. publicOAuthPathPattern always
+// answers "*".
 //
-// One narrow exception, checked before either of those: a request whose
+// One narrow exception, checked before any of those: a request whose
 // Origin has the same hostname as this server's own Host header (port
 // ignored) *and* whose path matches httpmw.AnnotationExtensionPathPattern
 // gets its exact Origin echoed back with Access-Control-Allow-Credentials:
@@ -1584,7 +1588,7 @@ func loggerMiddleware(log *slog.Logger) func(http.Handler) http.Handler {
 // loosened. Also can't be widened by CORS_ORIGINS — the pattern is fixed at
 // compile time, not configuration.
 func corsMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
-	allowAll := len(allowedOrigins) == 0
+	allowAll := false
 	allowed := make(map[string]bool, len(allowedOrigins))
 	for _, o := range allowedOrigins {
 		if o == "*" {
@@ -1603,7 +1607,7 @@ func corsMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
-			case allowAll:
+			case allowAll || publicOAuthPathPattern.MatchString(r.URL.Path):
 				w.Header().Set("Access-Control-Allow-Origin", "*")
 			case origin != "" && allowed[origin]:
 				w.Header().Set("Access-Control-Allow-Origin", origin)

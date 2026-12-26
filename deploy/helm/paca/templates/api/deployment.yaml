@@ -125,6 +125,8 @@ spec:
                   key: ENCRYPTION_KEY
             - name: PUBLIC_URL
               value: {{ .Values.publicUrl | quote }}
+            - name: CORS_ORIGINS
+              value: {{ .Values.api.corsOrigins | default "" | quote }}
             {{- if include "paca.oauthEnabled" . }}
             # OAuth sign-in: remote MCP (Claude connectors), the paca CLI and
             # agents. Needs an https publicUrl.
@@ -168,6 +170,8 @@ spec:
               value: {{ .Values.api.plugins.fetchAllowCGNAT | quote }}
             - name: PLUGINS_ENCRYPTION_KEY_ALLOWLIST
               value: {{ .Values.api.plugins.encryptionKeyAllowlist | quote }}
+            - name: PLUGIN_SMTP_ALLOWED_PORTS
+              value: {{ .Values.api.plugins.smtpAllowedPorts | quote }}
             - name: JEV_PRIVATE_HOSTS
               value: {{ .Values.api.jev.privateHosts | quote }}
             {{- if .Values.agentRunner.enabled }}

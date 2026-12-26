@@ -36,6 +36,7 @@ func nnStartConsumer(t *testing.T, env *e2eEnv) {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	notifier := newPluginPublishingNotifier(env, log)
 	ac := worker.NewAutomationConsumer(env.redisClient, env.automationRepo, env.taskRepo, env.taskSvc, env.activitySvc, nil, log).
+		WithEncryptor(e2eEncryptor(t)).
 		WithHTTPClient(http.DefaultClient).
 		// Jev must not share call_api's transport (see WithJevHTTPClient).
 		WithJevHTTPClient(http.DefaultClient).

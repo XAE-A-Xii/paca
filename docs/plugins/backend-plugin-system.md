@@ -456,9 +456,11 @@ With Helm, step 2 needs the plugins volume still mounted, so run it before setti
 
 ## Outbound Requests
 
-`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host. Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
+`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host, once an administrator approves it (see [Permissions](marketplace.md#permissions), which also covers `requestedSensitiveFields`, `email.send` and `users.password_set_token.issue`). Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
 
-Redirects are followed. Only the dial-time address check applies to them: a redirect target does not have to be in the manifest and may use `http`, as long as it does not resolve to a private or internal address.
+Redirects are held to the same rules: every hop must be an `https` URL whose host the manifest allows, or the request fails. Declare each host an API redirects between. The one exception is log downloads that an API serves from separate storage through a signed URL: a `GET` or `HEAD` answered by `api.github.com` with a redirect to `productionresultssa*.blob.core.windows.net`, or by `api.bitbucket.org` with a redirect to `*.amazonaws.com` S3, is followed with only the `Accept` and `Range` headers.
+
+`paca.fetch` connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`: through a proxy, the address check would apply to the proxy and not to the target.
 
 ### Hosts on a private network
 
@@ -475,9 +477,13 @@ A request to a private address then needs all of the following:
 - The URL is `https`, and the certificate is trusted by the API container. For an internal CA, mount a bundle holding the system roots and your CA into the `api` service and set `SSL_CERT_FILE` to its path, in a Compose override or the Helm chart's pod spec.
 - The address is in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or `fc00::/7` — or in `100.64.0.0/10` (CGNAT, e.g. Tailscale) if `PLUGIN_FETCH_ALLOW_CGNAT=true` is also set (`false` by default).
 
-A redirect to a listed host must meet the same conditions; redirects to other hosts follow the rule above. Hostnames are compared in the IDNA (punycode) form that is actually dialed, so a Unicode spelling of a listed name counts as that name. The connection stays pinned to the checked address. Everything else stays blocked even for a listed host: loopback, link-local (including `169.254.169.254` and other cloud metadata endpoints), the CGNAT range `100.64.0.0/10` unless `PLUGIN_FETCH_ALLOW_CGNAT=true` is set, and IPv6 transition addresses, whatever IPv4 address they carry.
+Redirects must meet the same conditions. Hostnames are compared in the IDNA (punycode) form that is actually dialed, so a Unicode spelling of a listed name counts as that name. The connection stays pinned to the checked address. Everything else stays blocked even for a listed host: loopback, link-local (including `169.254.169.254` and other cloud metadata endpoints), the CGNAT range `100.64.0.0/10` unless `PLUGIN_FETCH_ALLOW_CGNAT=true` is set, and IPv6 transition addresses, whatever IPv4 address they carry.
 
 > **Security:** listing a host lets the plugins that name it reach that internal service, and the API sends them its responses. List only hosts those plugins are meant to talk to, keep the list short, and treat a change to it like a firewall change. The list also trusts whoever controls the DNS records of those names: they can point a listed name at any other private address, so use names from DNS you control. `PLUGIN_FETCH_ALLOW_CGNAT=true` only opens `100.64.0.0/10` for hosts already in `PLUGIN_FETCH_PRIVATE_HOSTS`, and stays off by default because some cloud metadata endpoints live in that range.
+
+## Outbound Mail
+
+`paca.send_email` opens an SMTP connection to the host and port in the plugin's request, for plugins that declare the `email.send` permission. Loopback, link-local and private addresses are blocked, and the port must be 25, 465, 587 or 2525. An operator can replace that list with `PLUGIN_SMTP_ALLOWED_PORTS` (comma-separated) on the API service. The host is not restricted: a plugin with this permission can send to any public mail server.
 
 ## Security Considerations
 

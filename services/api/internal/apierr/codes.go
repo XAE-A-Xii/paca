@@ -31,6 +31,12 @@ const (
 	CodeMFAAlreadyEnabled Code = "MFA_ALREADY_ENABLED"
 	// CodeMFANotEnabled means the operation needs MFA to be enabled.
 	CodeMFANotEnabled Code = "MFA_NOT_ENABLED"
+	// CodeEncryptionNotConfigured means the request holds a secret and the
+	// server cannot encrypt it (ENCRYPTION_KEY unset).
+	CodeEncryptionNotConfigured Code = "ENCRYPTION_NOT_CONFIGURED"
+	// CodeAutomationSecretsReentryRequired means a call_api URL change without
+	// the stored header values and body.
+	CodeAutomationSecretsReentryRequired Code = "AUTOMATION_SECRETS_REENTRY_REQUIRED"
 	// CodeMFAUnavailable means the server cannot store TOTP secrets
 	// (ENCRYPTION_KEY unset).
 	CodeMFAUnavailable Code = "MFA_UNAVAILABLE"

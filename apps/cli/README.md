@@ -22,6 +22,9 @@ go build -o paca ./cmd/paca
 `paca mcp`, `paca doc pull|push|edit|grep` and the built-in coding CLIs also
 need Node.js 22 or later.
 
+The installer checks the archive against the release's signed `SHA256SUMS`; see
+[Verifying release downloads](../../docs/deployment/README.md#verifying-release-downloads).
+
 ## Sign in
 
 ```sh
@@ -138,6 +141,26 @@ token only connects the agent: add the Paca MCP server to the coding CLI
 yourself, with the agent's own API key, as the Agents page shows.
 `paca-acp-bridge`, the program this replaces, is installed as a link to `paca`
 and takes the same arguments.
+
+### Use HTTPS
+
+The connection carries your credential (bridge ticket or token), your task
+prompts, and everything the agent sends back. The bridge therefore connects to
+`https://` / `wss://` servers, and accepts unencrypted `http://` / `ws://` only
+for this machine (`localhost`, `127.0.0.0/8`, `[::1]`). This also applies to
+redirects.
+
+If your instance is served over plain HTTP, for example on a home or office
+network, set up HTTPS. If you can't, and you accept that anyone who can watch
+that network can steal the credential and read or alter the conversations, pass
+`--allow-insecure` or set `PACA_ACP_ALLOW_INSECURE=1`:
+
+```sh
+PACA_ACP_TOKEN=<token> paca agent bridge \
+  --agent-id <agent-id> --server http://192.168.1.10 --allow-insecure
+```
+
+It applies to every agent in the process, including with `--config`.
 
 ### Keeping the bridge token private
 

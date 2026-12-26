@@ -40,6 +40,25 @@ The production compose file is intentionally self-hostable:
 
 That makes it a better open-source baseline: users can run the full platform immediately, while operators with managed infrastructure can still swap the bundled services for externally hosted equivalents by changing the connection settings.
 
+## Verifying release downloads
+
+Each release publishes `SHA256SUMS`, covering `install.sh`, `upgrade.sh`, `install-cli.sh` (also published as `install-acp-bridge.sh`), `docker-compose.yml`, `Caddyfile`, `.env.production.example` (listed as `default.env.production.example`), the `paca_*` command line archives and `paca-extension.zip`. The release workflow signs it with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) (keyless).
+
+`install.sh`, `upgrade.sh` and `install-cli.sh` check every file they download against it, and check the signature too when cosign 3 or later is installed. They stop without installing on a mismatch. A release published before this has no `SHA256SUMS`; set `PACA_SKIP_CHECKSUMS=1` to install one unverified.
+
+To check a file you downloaded yourself, including the script you are about to run:
+
+```bash
+base=https://github.com/Paca-AI/paca/releases/latest/download
+curl -fsSLO "$base/SHA256SUMS" -O "$base/SHA256SUMS.sigstore.json"
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/Paca-AI/paca/\.github/workflows/cd\.yml@refs/tags/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+Piping a script straight from `curl` into `bash` skips this check for the script itself.
+
 ## Remote MCP for Claude connectors
 
 The remote MCP server (`paca-mcp serve-http`) lets a client such as Claude connect to `https://<your-host>/mcp` and sign in through Paca. It is tracked in [#906](https://github.com/Paca-AI/paca/issues/906). `install.sh` and `upgrade.sh` turn it on by default, as they do for the other optional services (bundled database, Valkey, storage, Agent Runner), and you can turn it off with one setting. It needs a public https address, because the API refuses OAuth over plain http (except on localhost).

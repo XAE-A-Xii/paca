@@ -11,6 +11,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"github.com/Paca-AI/agent-runner/internal/agent"
+	"github.com/Paca-AI/agent-runner/internal/secret"
 )
 
 // ErrNotLLMAgent is returned by FindByID for an agent that exists but isn't
@@ -76,7 +77,27 @@ type envVarRecord struct {
 // boundaries.md's Boundary Rule); this service only ever reads what it
 // needs to run a conversation.
 type AgentRepository struct {
-	db *sqlx.DB
+	db        *sqlx.DB
+	encryptor *secret.Encryptor
+}
+
+// WithEncryptor decrypts the MCP env and header values services/api stores
+// encrypted.
+func (r *AgentRepository) WithEncryptor(enc *secret.Encryptor) *AgentRepository {
+	r.encryptor = enc
+	return r
+}
+
+// openValues decrypts every value of an MCP server's env or headers.
+func (r *AgentRepository) openValues(values map[string]string) error {
+	for name, stored := range values {
+		plain, err := r.encryptor.Open(stored)
+		if err != nil {
+			return fmt.Errorf("decrypt %q: %w", name, err)
+		}
+		values[name] = plain
+	}
+	return nil
 }
 
 // NewAgentRepository builds an AgentRepository backed by db.
@@ -169,6 +190,11 @@ func (r *AgentRepository) listMCPServers(ctx context.Context, agentID uuid.UUID)
 		_ = json.Unmarshal(rec.Env, &env)
 		var headers map[string]string
 		_ = json.Unmarshal(rec.Headers, &headers)
+		for _, values := range []map[string]string{env, headers} {
+			if err := r.openValues(values); err != nil {
+				return nil, fmt.Errorf("postgres: mcp server %q of agent %s: %w", rec.ServerName, agentID, err)
+			}
+		}
 		out = append(out, agent.MCPServer{
 			ServerName: rec.ServerName,
 			Transport:  rec.Transport,

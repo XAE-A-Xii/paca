@@ -100,7 +100,7 @@ export interface Plugin {
 	 *  middleware; reinstalling or upgrading that build is rejected until the
 	 *  author publishes one that uses requireActions. */
 	legacy_permissions?: boolean;
-	/** Restricted config keys an administrator has approved. */
+	/** Privileged capabilities an administrator has approved. */
 	granted_config_keys?: string[];
 	/** Restricted config keys the plugin asks for and does not have. */
 	pending_config_keys?: string[];
@@ -146,7 +146,7 @@ export interface MarketplacePlugin {
 	avatar_url?: string;
 	repository_url?: string;
 	artifacts: MarketplacePluginArtifacts;
-	/** Restricted config keys the plugin asks an administrator to approve. */
+	/** Privileged capabilities the plugin asks an administrator to approve. */
 	requested_config_keys?: string[];
 }
 

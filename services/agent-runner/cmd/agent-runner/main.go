@@ -128,7 +128,7 @@ func run(log *slog.Logger) error {
 		messaging.WithEventStreamMaxLen(settings.EventStreamMaxLen),
 		messaging.WithStatusStreamMaxLen(settings.StatusStreamMaxLen),
 	)
-	agentRepo := postgres.NewAgentRepository(db)
+	agentRepo := postgres.NewAgentRepository(db).WithEncryptor(encryptor)
 
 	acpRegistry := acpbridge.New(redisClient, publisher, log)
 	acpDispatcher := &acpbridge.Dispatcher{

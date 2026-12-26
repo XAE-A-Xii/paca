@@ -104,6 +104,39 @@ function keysNeedingApproval(err: unknown): string[] {
 	return getApiErrorDetails(err)?.config_keys?.split(",") ?? [];
 }
 
+const SENSITIVE_FIELD_PREFIX = "sensitive_field:";
+
+/** Says what one privileged capability lets a plugin do. */
+function describeCapability(
+	capability: string,
+	t: TFunction<"plugins">,
+): string {
+	if (capability.startsWith(SENSITIVE_FIELD_PREFIX)) {
+		return t("marketplace.card.permissions.capabilities.sensitiveField", {
+			field: capability.slice(SENSITIVE_FIELD_PREFIX.length),
+		});
+	}
+	switch (capability) {
+		case "ENCRYPTION_KEY":
+			return t("marketplace.card.permissions.capabilities.encryptionKey");
+		case "outbound:*":
+			return t("marketplace.card.permissions.capabilities.anyHost");
+		case "email.send":
+			return t("marketplace.card.permissions.capabilities.sendEmail");
+		case "users.password_set_token.issue":
+			return t("marketplace.card.permissions.capabilities.passwordSetToken");
+		default:
+			return capability;
+	}
+}
+
+function describeCapabilities(
+	capabilities: string[],
+	t: TFunction<"plugins">,
+): string {
+	return capabilities.map((c) => describeCapability(c, t)).join("; ");
+}
+
 /** What the administrator is being asked to approve, and what to do then. */
 interface ApprovalRequest {
 	pluginName: string;
@@ -203,7 +236,9 @@ function PendingKeysNotice({
 				<KeyRound className="size-3.5 shrink-0" />
 				<span className="flex-1">
 					{pluginName ? <strong className="mr-1">{pluginName}</strong> : null}
-					{t("marketplace.card.permissions.pending", { keys: keys.join(", ") })}
+					{t("marketplace.card.permissions.pending", {
+						keys: describeCapabilities(keys, t),
+					})}
 				</span>
 				<Button
 					size="sm"
@@ -352,7 +387,7 @@ function PluginCard({
 				<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
 					<KeyRound className="size-3.5 shrink-0" />
 					{t("marketplace.card.permissions.requests", {
-						keys: plugin.requested_config_keys.join(", "),
+						keys: describeCapabilities(plugin.requested_config_keys, t),
 					})}
 				</p>
 			) : null}
@@ -530,7 +565,10 @@ export function PluginMarketplacePanel() {
 					approve: () =>
 						installMutation.mutate({
 							...variables,
-							approved_config_keys: keys,
+							approved_config_keys: [
+								...(variables.approved_config_keys ?? []),
+								...keys,
+							],
 						}),
 				});
 				return;
@@ -595,7 +633,10 @@ export function PluginMarketplacePanel() {
 					approve: () =>
 						upgradeMutation.mutate({
 							pluginId,
-							approved_config_keys: keys,
+							approved_config_keys: [
+								...(variables.approved_config_keys ?? []),
+								...keys,
+							],
 						}),
 				});
 				return;
@@ -753,10 +794,14 @@ export function PluginMarketplacePanel() {
 						<AlertDialogDescription>
 							{t("marketplace.card.permissions.dialogDescription", {
 								plugin: approval?.pluginName,
-								keys: approval?.keys.join(", "),
 							})}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					<ul className="list-disc space-y-1 pl-5 text-sm">
+						{approval?.keys.map((key) => (
+							<li key={key}>{describeCapability(key, t)}</li>
+						))}
+					</ul>
 					<AlertDialogFooter>
 						<AlertDialogCancel>
 							{t("marketplace.card.permissions.cancel")}

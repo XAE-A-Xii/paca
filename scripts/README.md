@@ -51,7 +51,7 @@ export API_KEY=your-api-key-here
 - `--paca-dir DIR`: Path to Paca project directory (default: auto-detected)
 - `--api-url URL`: API base URL (default: http://localhost)
 - `--api-key KEY`: API key for authentication (required)
-- `--approve-encryption-key`: Let the plugin read `ENCRYPTION_KEY`, which decrypts stored secrets. Without it you are asked when the plugin needs it
+- `--approve-permissions` (or the older `--approve-encryption-key`): Approve every privileged permission the plugin asks for (see [Permissions](../docs/plugins/marketplace.md#permissions)). Without it you are asked when the plugin needs any
 - `--skip-build`: Skip building (only install via API)
 - `--skip-install`: Skip API installation (only build)
 - `--go-toolchain TOOL`: `tinygo` (default) or `go` — use `go` only if your plugin hits a TinyGo stdlib limitation
@@ -116,7 +116,7 @@ source ~/.bashrc
 
 ## What the Script Does
 
-1. **Validates the plugin directory** - Checks for `plugin.json`; `backend/`, `frontend/`, `mcp/` and `skills/` are each optional (e.g. a skills-only plugin needs just `plugin.json` and `skills/`)
+1. **Validates the plugin directory** - Checks for `plugin.json`; `backend/`, `frontend/`, `mcp/` and `skills/` are each optional (e.g. a skills-only plugin needs just `plugin.json` and `skills/`). The plugin ID must be dot-separated segments of letters, digits, `_` and `-`, and nothing that is copied may be a symbolic link
 2. **Extracts plugin metadata** - Reads plugin ID and version from `plugin.json`
 3. **Builds backend WASM** - Compiles Go backend to WASM using TinyGo (`tinygo build -target=wasip1 -buildmode=c-shared`) — requires TinyGo to be installed
 4. **Populates backend store** - Copies WASM binary, migrations, and manifest to `plugins/local/backend/<plugin-id>/`

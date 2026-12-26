@@ -244,6 +244,9 @@ r.With(require.Environment(iam.ActionEnvironmentsConnect)).Post("/ssh-keys", h.A
 | `Environment(a...)` | `project/{projectId}/environment/{environmentId}` |
 | `AgentUse(a...)` | `project/{projectId}/agent/{agentId}` (chat sessions of an agent) |
 | `ChatEnvironment()`, `SessionEnvironment()` | `environments:read` on the environment a chat will run in |
+| `ConversationAgent(a)` | `project/{projectId}/agent/{agentId}` of the project conversation the URL names, on every by-id conversation route |
+| `ConversationEnvironment()`, `RetryEnvironment()` | `environments:read` on the environment a message to a conversation drives, or a retry will run in (the agent's default) |
+| `ConfigBundleExport()` | `agents:read` and `workflows:read` on each agent and automation a bundle export names |
 | `PlatformEntity(root, idParam, ...)` | `user/{userId}`, `role/{roleId}`, `agent/{agentId}` |
 | `ConversationByID(idParam, a...)` | the conversation the URL names without a project: `project/<P>/conversation/<C>`, or `agent/<A>` for a global chat |
 | `GlobalChatSession(idParam, a...)` | `agent/<A>`, the agent of the global chat session the URL names |
@@ -271,6 +274,12 @@ Other middleware add conditions on top of a gate, never instead of it: `RequireF
 ### List endpoints: SQL-pushdown scoping
 
 A route gate on `project/<p>` cannot hide individual children. List endpoints therefore ask `Authorizer.ListScope(principal, action, projectID, kind)`, which compiles the principal's grants into a predicate tree (`iam.Node`: `True`, `False`, `And`, `Or`, `Not`, attribute conditions) over resources of that kind. Handlers attach it with `scopedContext` and the repository translates it to SQL **inside the list query**, so filtering happens before pagination, counts and sums, never on a fetched page. `Unrestricted()` skips the clause, `DeniesAll()` returns an empty page without querying, and an error fails the request closed. Kinds scoped this way: `agent`, `environment`, `task`, `doc`, `sprint`, `view`, `workflow`, `conversation`, `annotation` (including "assigned to me" task lists). Each kind has a column map in `repository/postgres/iam_scope.go` naming the SQL behind every attribute the schema declares for it; annotations declare none, so only `resource.id` (an Allow or Deny naming one annotation) is expressible and any other key fails the request closed. Callers outside a request (workers, internal services) carry no scope and are unrestricted.
+
+Some queries show several kinds at once, or an entity reached through another, and take more than one scope:
+
+- **Activity logs** (`GET /projects/{projectId}/activities` and an agent's `.../activities`). An entry about a task, document, sprint, view, automation, environment or agent is listed only if the caller may read that entity (`activity_scope.go`). Entries about members, roles and the project follow the route's gate alone. When a condition reads an attribute of an entity that no longer exists, its entries are left out.
+- **Conversations.** The project list is scoped by conversation and by the conversation's agent, so a `Deny` on an agent hides its conversations, as the by-id gates refuse them.
+- **Configuration bundle export.** The route gate authorizes the agents and automations the request names. An automation that travels with a named agent is left out unless the caller may read it, and an export that would have to include an agent the caller may not read is refused.
 
 Two more reads follow the task scope because they expose tasks indirectly:
 

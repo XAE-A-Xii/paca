@@ -6,7 +6,8 @@
 // The request's query selects the call:
 //
 //	fn          log | db_exec | permission_check | event_emit |
-//	            activity_record
+//	            activity_record | fetch
+//	url         fetch's target; the host's envelope is the response body
 //	ptr, len    passed to the host function unchanged; by default they
 //	            describe a small valid string
 //	topic       event_emit's topic
@@ -41,6 +42,9 @@ func hostEventEmit(topicPtr, topicLen, payloadPtr, payloadLen uint64) uint32
 
 //go:wasmimport paca activity_record
 func hostActivityRecord(payloadPtr, payloadLen uint64) uint32
+
+//go:wasmimport paca fetch
+func hostFetch(reqPtr, reqLen, resPtrPtr, resLenPtr uint64)
 
 var (
 	arena      [1 << 20]byte
@@ -90,7 +94,15 @@ func handleRequest(reqPtr, reqLen uint32) uint64 {
 	var rows uint64
 	var errPtr, errLen, ok uint32
 	topic, payload := []byte(req.Query["topic"]+"\x00"), []byte(req.Query["payload"]+"\x00")
+	var fetched []byte
 	switch req.Query["fn"] {
+	case "fetch":
+		in, _ := json.Marshal(map[string]string{"method": "GET", "url": req.Query["url"]})
+		var resPtr, resLen uint32
+		hostFetch(uint64(addr(&in[0])), uint64(len(in)),
+			uint64(uintptr(unsafe.Pointer(&resPtr))),
+			uint64(uintptr(unsafe.Pointer(&resLen))))
+		fetched = unsafe.Slice((*byte)(unsafe.Pointer(uintptr(resPtr))), int(resLen))
 	case "log":
 		hostLog(1, ptr, length)
 	case "db_exec":
@@ -110,6 +122,9 @@ func handleRequest(reqPtr, reqLen uint32) uint64 {
 	failMalloc = false
 
 	body, _ := json.Marshal(map[string]uint32{"error_len": errLen, "ok": ok})
+	if fetched != nil {
+		body = fetched
+	}
 	resp, _ := json.Marshal(map[string]any{
 		"status":  200,
 		"headers": map[string]string{"Content-Type": "application/json"},

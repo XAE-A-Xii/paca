@@ -251,6 +251,9 @@ api:
       memory: 512Mi
   admin:
     username: admin
+  # Other origins whose pages may call the API from a browser, comma-separated.
+  # Empty: none (the web app is served from the API's own origin).
+  corsOrigins: ""
   jwt:
     accessTtl: 15m
     refreshTtl: 168h
@@ -648,6 +651,12 @@ gateway:
   # CIDR. List only proxies: any address listed here can claim to be any
   # client. api.trustedProxyHops stays 1.
   trustedProxies: ""
+  # Seconds browsers keep to https, sent only when the gateway itself serves TLS
+  # (behind an Ingress, set HSTS there). 0 makes them forget it.
+  hstsMaxAge: 31536000
+  # Hosts, besides Paca's own, the web app may load plugin scripts from, as CSP
+  # sources. "https:" allows any https host; "" allows none.
+  cspScriptSources: "https:"
 
 # ---------------------------------------------------------------------------
 # SSH access / Port forwarding host display — see agentRunner.sshBastion/

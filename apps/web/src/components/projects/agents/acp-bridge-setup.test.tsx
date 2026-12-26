@@ -152,7 +152,10 @@ describe("AcpBridgeSetup plaintext warning", () => {
 
 describe("AcpBridgeSetup plaintext warning when signing in", () => {
 	it("warns next to the bridge command on a plain HTTP origin", () => {
-		vi.stubGlobal("location", { ...window.location, origin: "http://paca.lan" });
+		vi.stubGlobal("location", {
+			...window.location,
+			origin: "http://paca.lan",
+		});
 		renderSetup({ oauth: true });
 		expect(screen.getByRole("alert")).toHaveTextContent("--allow-insecure");
 		vi.unstubAllGlobals();

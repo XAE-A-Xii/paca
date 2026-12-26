@@ -28,9 +28,11 @@ type pendingPermission struct {
 // PermissionHandler, so it runs on a goroutine of its own.
 func (r *Runner) requestPermission(state *conversationState, req acpclient.PermissionRequest) string {
 	state.mu.Lock()
-	if !state.turnRunning || state.turnFinalized || state.interruptedLocked() || len(req.Options) == 0 {
+	// No client: the session is still starting, so the agent has not been given
+	// the turn's message and nobody could tell what the request is about.
+	if state.client == nil || !state.turnRunning || state.turnFinalized || state.interruptedLocked() || len(req.Options) == 0 {
 		state.mu.Unlock()
-		return "" // no turn to show it in, or nothing to choose from
+		return ""
 	}
 	id := rand.Text()
 	p := &pendingPermission{

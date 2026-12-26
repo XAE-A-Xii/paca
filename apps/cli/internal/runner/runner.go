@@ -479,11 +479,6 @@ func (r *Runner) Interrupt(conversationID string, pause bool) {
 		// Still spawning/initializing — nothing at the ACP level to
 		// cancel yet; aborting the turn's own context is enough to unwind
 		// the in-flight spawn/initialize/session/new sequence promptly.
-		state.mu.Lock()
-		if state.turnDone == done {
-			r.cancelPermissionsLocked(state) // asked during the handshake
-		}
-		state.mu.Unlock()
 		if cancel != nil {
 			cancel()
 		}
@@ -726,7 +721,7 @@ func (r *Runner) ensureSession(
 
 	mode := provider.PermissionMode(state.acpProvider)
 	if !state.autoApprove {
-		if err := leaveBypassMode(ctx, client, state.acpProvider, sessionID, modes); err != nil {
+		if err := enterAskMode(ctx, client, state.acpProvider, sessionID, modes); err != nil {
 			_ = client.Close()
 			return nil, "", err
 		}
@@ -747,16 +742,16 @@ func (r *Runner) ensureSession(
 	return client, sessionID, nil
 }
 
-// leaveBypassMode makes a session that starts in acpProvider's bypass mode ask
-// again, and one that does not say which mode it is in. Codex, for one, restores
-// a session in the mode it was last in, which is the bypass mode if auto-approve
-// was on then. An error means the agent may act without asking, so the turn must
-// not run.
-func leaveBypassMode(
+// enterAskMode makes a session ask that starts in a mode in which acpProvider's
+// agent acts unasked, or that does not say which mode it is in. That is Codex's
+// default, and also the mode it restores a session in if auto-approve was on
+// when that last ran. A mode the user configured is left alone. An error means
+// the agent may act without asking, so the turn must not run.
+func enterAskMode(
 	ctx context.Context, client *acpclient.Client, acpProvider, sessionID string, modes *acpclient.SessionModeState,
 ) error {
 	ask := provider.AskMode(acpProvider)
-	if ask == "" || modes != nil && modes.CurrentModeID != provider.PermissionMode(acpProvider) {
+	if ask == "" || modes != nil && !provider.ActsUnasked(acpProvider, modes.CurrentModeID) {
 		return nil
 	}
 	if err := client.SetMode(ctx, sessionID, ask); err != nil {

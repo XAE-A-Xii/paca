@@ -8,7 +8,10 @@
 // source of truth).
 package provider
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // info is one built-in provider's static metadata.
 type info struct {
@@ -24,9 +27,12 @@ type info struct {
 	// individually (which happens unconditionally regardless of mode, so
 	// nothing hangs either way).
 	permissionMode string
-	// askMode is the session mode that asks a person again, for an agent whose
-	// restored session can still be in permissionMode. Empty when unknown.
+	// askMode is the session mode that asks a person before the agent edits a
+	// file or runs a command. Empty when unknown.
 	askMode string
+	// unaskedModes are the session modes, besides permissionMode, that the
+	// agent picks by itself and that do either without asking.
+	unaskedModes []string
 	// askEnv is added to the environment of an agent that has to be told at
 	// startup to ask before it acts.
 	askEnv []string
@@ -53,7 +59,9 @@ var registry = map[string]info{
 	"codex": {
 		defaultCommand: []string{"npx", "-y", "@agentclientprotocol/codex-acp@1.1.2"},
 		permissionMode: "agent-full-access",
-		askMode:        "agent",
+		askMode:        "read-only",
+		// The default. It asks only to leave the workspace or use the network.
+		unaskedModes: []string{"agent"},
 	},
 	"gemini-cli": {
 		defaultCommand: []string{"npx", "-y", "@google/gemini-cli@0.46.0", "--acp"},
@@ -112,6 +120,13 @@ func PermissionMode(acpProvider string) string {
 // acts, or "" if none is known.
 func AskMode(acpProvider string) string {
 	return registry[acpProvider].askMode
+}
+
+// ActsUnasked reports whether acpProvider's agent acts without asking in mode
+// although its user did not choose that.
+func ActsUnasked(acpProvider, mode string) bool {
+	p := registry[acpProvider]
+	return p.askMode != "" && (mode == p.permissionMode || slices.Contains(p.unaskedModes, mode))
 }
 
 // AskEnv returns the KEY=VALUE environment entries that make acpProvider's

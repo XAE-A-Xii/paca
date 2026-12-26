@@ -232,28 +232,13 @@ func TestAgentThatDiesWhileAskingClosesItsRequest(t *testing.T) {
 	}
 }
 
-// An agent may ask while its session is still being set up.
-func TestStoppingTheTurnCancelsARequestFromTheHandshake(t *testing.T) {
+// Nothing would close such a request if the session then failed to start.
+func TestPermissionRequestWhileTheSessionStartsIsCancelled(t *testing.T) {
 	r, sent := newTestRunner(t)
-	state := &conversationState{
-		key: "conv-1", chunks: newChunkBuffer(), turnRunning: true, currentConversationID: "conv-1",
-		turnDone: make(chan struct{}), turnInterruptCh: make(chan struct{}),
-	}
-	r.conversations["conv-1"], r.convIndex["conv-1"] = state, "conv-1"
-	answer := make(chan string, 1)
-	go func() {
-		answer <- r.requestPermission(state, acpclient.PermissionRequest{Options: []acpclient.PermissionOption{{OptionID: "yes"}}})
-	}()
-	awaitEvent(t, sent, "permission_request")
-
-	r.Interrupt("conv-1", false)
-	select {
-	case got := <-answer:
-		if got != "" || len(r.Waiting()) != 0 {
-			t.Errorf("answer = %q, still waiting: %v; want it cancelled", got, r.Waiting())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the request was never closed")
+	state := &conversationState{chunks: newChunkBuffer(), turnRunning: true, currentConversationID: "conv-1"}
+	got := r.requestPermission(state, acpclient.PermissionRequest{Options: []acpclient.PermissionOption{{OptionID: "yes"}}})
+	if got != "" || len(state.permissions) != 0 || len(sent.all()) != 0 {
+		t.Errorf("answer = %q, open = %v, events = %v; want a silent cancel", got, state.permissions, sent.all())
 	}
 }
 
@@ -329,8 +314,28 @@ func TestTurningAutoApproveOffRestartsTheSessionInAnAskingMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "session/new\nmode:agent-full-access\nsession/load\nmode:agent\n"
+	want := "session/new\nmode:agent-full-access\nsession/load\nmode:read-only\n"
 	if string(calls) != want {
+		t.Errorf("calls =\n%swant\n%s", calls, want)
+	}
+}
+
+// Codex's default edits files and runs commands in the workspace unasked, so
+// that a new session never was in the bypass mode is not enough.
+func TestAskingStartsWithTheFirstSession(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a real subprocess")
+	}
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("PACA_FAKE_AGENT_LOG", log)
+	t.Setenv("PACA_FAKE_AGENT_CURRENT_MODE", "agent")
+	r, sent := newTestRunner(t)
+	startPermissionTurn(t, r, sent, "codex")
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "session/new\nmode:read-only\n"; string(calls) != want {
 		t.Errorf("calls =\n%swant\n%s", calls, want)
 	}
 }

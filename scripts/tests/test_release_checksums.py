@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASH = "/bin/bash" if os.path.exists("/bin/bash") else "bash"
-SCRIPT = os.environ.get("ACP_INSTALL_SCRIPT", str(ROOT / "scripts/install-acp-bridge.sh"))
+SCRIPT = os.environ.get("ACP_INSTALL_SCRIPT", str(ROOT / "scripts/install-cli.sh"))
 BLOCK_START = "# ── Release integrity ─"
 BLOCK_END = '    rm -rf "$dir"\n}\n'
 
@@ -42,7 +42,7 @@ exit "${COSIGN_EXIT}"
 def archive_name():
     system = {"Linux": "linux", "Darwin": "darwin"}[platform.system()]
     arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "amd64"
-    return f"paca-acp-bridge_1.0.0_{system}_{arch}.tar.gz"
+    return f"paca_1.0.0_{system}_{arch}.tar.gz"
 
 
 class ReleaseChecksumTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class ReleaseChecksumTests(unittest.TestCase):
 
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
-            info = tarfile.TarInfo("paca-acp-bridge")
+            info = tarfile.TarInfo("paca")
             info.size = 4
             tar.addfile(info, io.BytesIO(b"good"))
         self.archive = self.release / archive_name()
@@ -132,7 +132,7 @@ class ReleaseChecksumTests(unittest.TestCase):
 
     def test_every_installer_has_the_same_block(self):
         blocks = []
-        for name in ("install.sh", "upgrade.sh", "install-acp-bridge.sh"):
+        for name in ("install.sh", "upgrade.sh", "install-cli.sh"):
             text = (ROOT / "scripts" / name).read_text()
             start = text.index(BLOCK_START)
             blocks.append(text[start : text.index(BLOCK_END, start)])

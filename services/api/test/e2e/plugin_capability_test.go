@@ -68,7 +68,7 @@ func TestE2EPlugin_MigrationGrandfathersFirstPartyCapabilities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	migration, err := os.ReadFile("../../migrations/000119_grandfather_plugin_capabilities.sql")
+	migration, err := os.ReadFile("../../migrations/000120_grandfather_plugin_capabilities.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

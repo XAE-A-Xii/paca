@@ -304,7 +304,8 @@ services:
       # Other origins whose pages may call the API from a browser. Empty: none
       # (the web app is served from the API's own origin and needs no CORS).
       CORS_ORIGINS: ${CORS_ORIGINS:-}
-      # Remote MCP sign-in (Claude connectors, #906). Off unless OAUTH_ENABLED=true.
+      # OAuth sign-in: remote MCP (Claude connectors, #906), the paca CLI and
+      # agents. Off unless OAUTH_ENABLED=true (install.sh and upgrade.sh set it).
       # OAUTH_HMAC_SECRET has no default on purpose: generate one per install
       # (openssl rand -base64 48). PUBLIC_URL must then be https.
       OAUTH_ENABLED: ${OAUTH_ENABLED:-false}

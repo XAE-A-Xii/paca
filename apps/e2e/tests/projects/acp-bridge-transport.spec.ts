@@ -40,6 +40,10 @@ test.describe("ACP bridge connect command over plain HTTP", () => {
 			page,
 		}) => {
 			const run = `paca-acp-bridge run --agent-id ${agentId} --server ${server}`;
+			// With OAuth on, the page offers sign-in instead of a token.
+			await page.route("**/.well-known/oauth-authorization-server", (route) =>
+				route.fulfill({ status: 404, json: {} }),
+			);
 			await page.route("**/acp-bridge-token", (route) =>
 				route.fulfill({
 					json: {

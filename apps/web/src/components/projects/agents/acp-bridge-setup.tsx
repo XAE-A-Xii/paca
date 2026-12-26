@@ -248,6 +248,17 @@ function buildMcpConnectCommand(
 	}
 }
 
+// The bridge refuses an unencrypted connection to another machine unless it is
+// told to accept one (see apps/acp-bridge). The command is deliberately left
+// without that flag: adding it is the user's decision, so only warn here.
+function needsInsecureFlag(runCommand: string): boolean {
+	const server = /--server (\S+)/.exec(runCommand)?.[1];
+	if (!server || !URL.canParse(server)) return false;
+	const { protocol, hostname } = new URL(server);
+	if (protocol !== "http:" && protocol !== "ws:") return false;
+	return !/^(localhost|\[::1\]|127(\.\d+){3})$/.test(hostname);
+}
+
 type CopyField =
 	| "install"
 	| "run"
@@ -631,6 +642,13 @@ export function AcpBridgeSetup({
 							<p className="text-xs text-warning">
 								{t("agents.acpSetup.tokenWarning")}
 							</p>
+							{needsInsecureFlag(revealed.run_command) && (
+								<p role="alert" className="text-xs text-warning">
+									{t("agents.acpSetup.insecureWarning", {
+										flag: "--allow-insecure",
+									})}
+								</p>
+							)}
 							<CommandBox
 								command={revealed.run_command}
 								copied={copiedField === "run"}

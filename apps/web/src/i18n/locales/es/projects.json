@@ -440,6 +440,7 @@
 			"generating": "Generando…",
 			"generateFailed": "No se pudo generar el token. Inténtalo de nuevo.",
 			"tokenWarning": "Cópialo ahora — no volverá a mostrarse.",
+			"insecureWarning": "Esta instancia usa HTTP sin cifrar, por lo que el puente se negará a conectarse. Configura HTTPS, o añade {{flag}} al final del comando si aceptas que otras personas en la red puedan leer tu token y tus conversaciones.",
 			"powershellHint": "En PowerShell en Windows, ejecuta esto en su lugar:",
 			"claudeSetupTokenHint": "Claude Code también necesita su propio inicio de sesión único — ejecuta esto antes de iniciar el puente de abajo, o el puente no tendrá con qué autenticarse:",
 			"claudeOauthExportHint": "Este comando solo muestra el token — cópialo y expórtalo para que el puente pueda usarlo realmente:",

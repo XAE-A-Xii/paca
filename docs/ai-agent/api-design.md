@@ -156,6 +156,8 @@ Issue a new local-bridge connection token, invalidating any previous one. The pl
 }
 ```
 
+The bridge refuses a `--server` that is plain `http://` on another machine unless the user adds `--allow-insecure` (see [the bridge README](../../apps/acp-bridge/README.md#use-https)). Neither command includes it; the web UI warns when the returned URL needs it.
+
 ---
 
 ### `GET /api/v1/projects/:projectId/agents/:agentId/acp-bridge-status`

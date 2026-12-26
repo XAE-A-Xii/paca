@@ -85,6 +85,31 @@ EOF
     exit 0
 }
 
+# The same pattern the API applies to plugin names. The ID names directories in
+# the plugin store, so it must never contain a path.
+valid_plugin_id() {
+    local LC_ALL=C pattern='^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$'
+    [[ "$1" =~ $pattern ]]
+}
+
+# refuse_links REL: a link inside a plugin would copy a file from outside it
+# into the store, which Paca serves.
+refuse_links() {
+    local path="$PLUGIN_DIR" rest="$1"
+    while [[ -n "$rest" ]]; do
+        path="$path/${rest%%/*}"
+        if [[ "$rest" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
+        if [[ -L "$path" ]]; then
+            print_error "$path is a symbolic link; plugins must contain real files"
+            exit 1
+        fi
+    done
+    if [[ -d "$path" && -n "$(find "$path" -type l)" ]]; then
+        print_error "$path contains symbolic links; plugins must contain real files"
+        exit 1
+    fi
+}
+
 # Parse arguments
 SKIP_BUILD=false
 SKIP_INSTALL=false
@@ -181,6 +206,21 @@ if [[ -z "$PLUGIN_VERSION" ]]; then
     print_error "Could not extract plugin version from plugin.json"
     exit 1
 fi
+
+if ! valid_plugin_id "$PLUGIN_ID"; then
+    print_error "Invalid plugin ID in plugin.json: use dot-separated segments of letters, digits, '_' and '-'"
+    exit 1
+fi
+
+# The version is placed in the JSON body of the install request.
+if [[ ! "$PLUGIN_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9.+_-]*$ ]]; then
+    print_error "Invalid plugin version in plugin.json: use letters, digits, '.', '+', '_' and '-'"
+    exit 1
+fi
+
+for path in plugin.json backend/backend.wasm backend/migrations frontend/dist mcp/dist/mcp.js skills; do
+    refuse_links "$path"
+done
 
 print_info "Plugin: $PLUGIN_ID"
 print_info "Version: $PLUGIN_VERSION"

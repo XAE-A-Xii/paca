@@ -9,7 +9,7 @@ Providers are managed under **Administration → Settings → Single sign-on (SS
 ## Before you start
 
 - Set `PUBLIC_URL` on the API to the address users reach Paca at (for example `https://paca.example.com`). The callback URL is built from it. Without it, the API falls back to the request's `Host` header (the bundled Caddy proxy preserves it); `X-Forwarded-Host` is ignored because clients can forge it.
-- Set `ENCRYPTION_KEY` so client secrets are encrypted at rest. Without it they are stored in plaintext, the same as every other secret in Paca.
+- Set `ENCRYPTION_KEY`. Client secrets are encrypted at rest with it, and without it a provider with a client secret cannot be saved.
 - The API server must be able to reach the IdP's issuer URL: it fetches the discovery document, signing keys, and token endpoint server-side.
 
 ## Setting up a provider

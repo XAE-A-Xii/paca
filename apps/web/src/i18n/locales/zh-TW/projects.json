@@ -3074,6 +3074,7 @@
 				"headerKeyPlaceholder": "標頭名稱",
 				"headerValuePlaceholder": "值",
 				"addHeader": "新增標頭",
+				"secretsHint": "已儲存的標頭值和請求本文會被隱藏並顯示為 ***。保留 *** 即可沿用原值。變更 URL 後需要重新輸入。",
 				"bodyLabel": "內容",
 				"waitMinutesLabel": "等待（分鐘）",
 				"waitMinutesHint": "在此暫停多久後，才繼續前往下一個節點。",

@@ -254,17 +254,16 @@ func New(cfg *config.Config) (*App, error) {
 	triggerGate := triggergate.New(agentService, authorizer, projectRepo, httpmw.AgentRepoLookups{Repo: agentRepo})
 	settingsService := settingssvc.New(settingsRepo)
 	// encryptor is reused, verbatim, for every at-rest secret in this
-	// codebase (agent LLM keys, environment secrets, and — see below —
-	// each project's own Jev API key): a nil encryptor (ENCRYPTION_KEY
-	// unset) is a valid, non-fatal state that every WithEncryptor-style
-	// caller falls back to storing/reading plaintext for.
+	// codebase. A nil encryptor (ENCRYPTION_KEY unset or invalid) is not fatal:
+	// every WithEncryptor-style caller then refuses to store a new secret, and
+	// still reads one an earlier version stored in plaintext.
 	var encryptor *secret.Encryptor
 	if cfg.Security.EncryptionKey != "" {
 		keyBytes, hexErr := secret.DecodeHexKey(cfg.Security.EncryptionKey)
 		if hexErr != nil {
-			log.Warn("agent LLM key encryption disabled: invalid ENCRYPTION_KEY", "error", hexErr)
+			log.Error("secrets cannot be stored: invalid ENCRYPTION_KEY (64 hex characters expected)", "error", hexErr)
 		} else if enc, encErr := secret.NewEncryptor(keyBytes); encErr != nil {
-			log.Warn("agent LLM key encryption disabled: encryptor init failed", "error", encErr)
+			log.Error("secrets cannot be stored: encryptor init failed", "error", encErr)
 		} else {
 			encryptor = enc
 			agentService = agentService.WithEncryptor(enc)
@@ -273,17 +272,16 @@ func New(cfg *config.Config) (*App, error) {
 			// agents.llm_api_key_secret (see migration 000042's own doc
 			// comment on that column, and environmentsvc.Service.WithEncryptor).
 			environmentService = environmentService.WithEncryptor(enc)
-			log.Info("agent LLM API key at-rest encryption enabled")
+			log.Info("at-rest secret encryption enabled")
 		}
 	} else {
-		// Not fatal — deployments using only ACP-type agents and no plugins
-		// with stored secrets have nothing to encrypt. But when this is
-		// unintentional, the effect is silent: encryptKey() falls back to
-		// storing the plaintext unchanged when no encryptor is configured, so
-		// LLM API keys, plugin secrets, and per-project Jev API keys end up
-		// in the database in plaintext with no error or signal anywhere.
-		// Surface it once at startup.
-		log.Warn("ENCRYPTION_KEY not set: agent LLM API keys, plugin secrets, and project Jev API keys will be stored in plaintext, not encrypted")
+		// Not fatal: deployments using only ACP-type agents have nothing to
+		// encrypt. Anything that would store a secret is refused.
+		log.Warn("ENCRYPTION_KEY not set: secrets (agent and project API keys, MCP and environment variable values, call_api headers and bodies, SSO client secrets) cannot be saved; set it with: openssl rand -hex 32")
+	}
+	// Before anything serves: values an earlier version stored in plaintext.
+	if err := pgRepo.EncryptStoredSecrets(context.Background(), db, encryptor, log); err != nil {
+		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
 	// IP allow-lists and TOTP second factor, checked after the password. With
 	// no enrollments, CIDRs or policy configured (the default) it is a no-op.
@@ -341,7 +339,7 @@ func New(cfg *config.Config) (*App, error) {
 	environmentConsumer := worker.NewEnvironmentCommandConsumer(redisClient, environmentService, log)
 	docService := docsvc.New(docRepo, projectRepo).WithRealtime(publisher).WithViews(viewRepo)
 	docActivityService := docsvc.NewActivityService(activityLog, docRepo).WithAgentTrigger(triggerGate, projectRepo).WithNotificationService(notificationService)
-	automationService := automationsvc.New(automationRepo, taskRepo, projectRepo, publisher)
+	automationService := automationsvc.New(automationRepo, taskRepo, projectRepo, publisher).WithEncryptor(encryptor)
 	automationConsumer := worker.NewAutomationConsumer(redisClient, automationRepo, taskRepo, taskService, activityService, publisher, log).WithNotifier(notificationService).WithUserSetRecorder(taskRepo)
 	taskAutofillConsumer := worker.NewTaskAutofillConsumer(redisClient, taskService, taskRepo, projectService, activityService, encryptor, log)
 	taskAutoAssignConsumer := worker.NewTaskAutoAssignConsumer(redisClient, taskService, projectRepo, projectService, activityService, encryptor, log)
@@ -580,7 +578,7 @@ func New(cfg *config.Config) (*App, error) {
 	// creation/update (rejecting unrecognized types), automationConsumer.
 	// WithPluginRuntime dispatches plugin condition/action nodes mid-walk via
 	// the same EvaluateCondition/RunAction WASM bridge HandleRequest uses.
-	automationConsumer.WithJevProjectService(projectService, encryptor)
+	automationConsumer.WithJevProjectService(projectService, encryptor).WithEncryptor(encryptor)
 	// trigger_ai_agent starts an agent conversation without ever touching the
 	// task's assignee: task-bound, it dispatches straight to
 	// agentService.TriggerTaskAssigned; task-less (a cron/api_trigger/

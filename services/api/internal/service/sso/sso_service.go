@@ -128,8 +128,8 @@ func New(repo ssodom.Repository, states ssodom.StateStore, users userdom.Reposit
 	}
 }
 
-// WithEncryptor encrypts client secrets at rest. Nil stores plaintext, the
-// same fallback every other at-rest secret uses when ENCRYPTION_KEY is unset.
+// WithEncryptor encrypts client secrets at rest. Without one a client secret
+// is refused (secret.ErrNotConfigured).
 func (s *Service) WithEncryptor(enc *secret.Encryptor) *Service {
 	s.encryptor = enc
 	return s
@@ -233,6 +233,7 @@ func (s *Service) UpdateProvider(ctx context.Context, id uuid.UUID, in ssodom.Pr
 	if err != nil {
 		return nil, err
 	}
+	kept := p.ClientSecret
 	if err := s.decryptSecret(p); err != nil {
 		return nil, err
 	}
@@ -248,9 +249,14 @@ func (s *Service) UpdateProvider(ctx context.Context, id uuid.UUID, in ssodom.Pr
 	if err := s.checkDiscovery(ctx, p); err != nil {
 		return nil, err
 	}
-	stored, err := s.withEncryptedSecret(p)
-	if err != nil {
-		return nil, err
+	// A secret that was not sent stays as stored: encrypting it again needs a
+	// key, which an instance holding a plaintext one may not have.
+	stored := new(*p)
+	stored.ClientSecret = kept
+	if in.ClientSecret != nil {
+		if stored, err = s.withEncryptedSecret(p); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.repo.UpdateProvider(ctx, stored); err != nil {
 		return nil, err
@@ -362,13 +368,11 @@ func (s *Service) checkDiscovery(ctx context.Context, p *ssodom.Provider) error 
 
 func (s *Service) withEncryptedSecret(p *ssodom.Provider) (*ssodom.Provider, error) {
 	stored := *p
-	if s.encryptor != nil && p.ClientSecret != "" {
-		enc, err := s.encryptor.Encrypt(p.ClientSecret)
-		if err != nil {
-			return nil, fmt.Errorf("sso svc: encrypt client secret: %w", err)
-		}
-		stored.ClientSecret = enc
+	enc, err := s.encryptor.Protect(p.ClientSecret)
+	if err != nil {
+		return nil, fmt.Errorf("sso svc: encrypt client secret: %w", err)
 	}
+	stored.ClientSecret = enc
 	return &stored, nil
 }
 

@@ -744,6 +744,17 @@ if [[ -z "$(get_env_var .env VALKEY_PASSWORD)" ]]; then
     info "Added VALKEY_PASSWORD to .env (the bundled Valkey now requires a password)."
 fi
 
+# Secrets (API keys, MCP and environment variable values, SSO client secrets)
+# are no longer stored in plaintext when there is no ENCRYPTION_KEY: they are
+# refused. Installations without one get one, and the API encrypts what they had
+# stored when it starts. An existing key is never replaced.
+if [[ -z "$(get_env_var .env ENCRYPTION_KEY | tr -d "\"'")" ]]; then
+    backup_env_once
+    _key="$(get_env_var .env GITHUB_ENCRYPTION_KEY)"
+    set_env_var .env ENCRYPTION_KEY "${_key:-$(rand_hex 64)}"
+    info "Added ENCRYPTION_KEY to .env. Back it up with your database: stored secrets cannot be read without it."
+fi
+
 # The compose file no longer falls back to known database or object store
 # credentials. An existing database volume keeps the password it was created
 # with, so an install that relied on the old default has to keep it until the

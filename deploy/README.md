@@ -403,6 +403,17 @@ credentials: set `POSTGRES_PASSWORD` (not needed with `DATABASE_URL`),
 `upgrade.sh` fills in missing ones. A database created with the old default keeps
 the password `changeme` until you rotate it; the script warns about this.
 
+**Stored secrets need `ENCRYPTION_KEY`.** Without it, the API starts and still
+reads what earlier versions stored, but refuses to save a new secret
+(`503 ENCRYPTION_NOT_CONFIGURED`). `upgrade.sh` adds a key to `.env` when there
+is none; if you upgrade by hand, add one yourself (`openssl rand -hex 32`), and
+never replace an existing one. With a key set, the API encrypts plaintext values
+left in the database each time it starts, including MCP server env and header
+values and `call_api` header values and bodies. Upgrade `api` and `agent-runner`
+together: an older agent-runner cannot read the encrypted MCP values and would
+send the ciphertext to the MCP server. For the same reason, after rolling back
+to an older release, enter MCP values and `call_api` headers and bodies again.
+
 **Recommended: upgrade script.** From the directory where your `docker-compose.yml` and
 `.env` live, run the same upgrade script published with each release. It backs up
 `docker-compose.yml`, `caddy/Caddyfile`, and `.env` before overwriting them, refreshes

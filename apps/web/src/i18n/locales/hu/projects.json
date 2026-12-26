@@ -3074,6 +3074,7 @@
 				"headerKeyPlaceholder": "Fejléc neve",
 				"headerValuePlaceholder": "Érték",
 				"addHeader": "Fejléc hozzáadása",
+				"secretsHint": "A mentett fejlécértékek és a törzs rejtve vannak, és *** formában jelennek meg. A megtartásukhoz hagyja meg a *** értéket. Az URL módosításakor újra meg kell adni őket.",
 				"bodyLabel": "Törzs",
 				"waitMinutesLabel": "Várakozás (perc)",
 				"waitMinutesHint": "Ennyi ideig szünetel itt a futtatás, mielőtt a következő node-ra lépne.",

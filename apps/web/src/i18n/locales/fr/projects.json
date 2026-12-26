@@ -3047,6 +3047,7 @@
 				"headerKeyPlaceholder": "Nom de l'en-tête",
 				"headerValuePlaceholder": "Valeur",
 				"addHeader": "Ajouter un en-tête",
+				"secretsHint": "Les valeurs d’en-tête et le corps enregistrés sont masqués et affichés sous la forme ***. Laissez *** pour les conserver. Si vous modifiez l’URL, vous devrez les saisir à nouveau.",
 				"bodyLabel": "Corps",
 				"waitMinutesLabel": "Attente (minutes)",
 				"waitMinutesHint": "Durée de la pause ici avant de passer au nœud suivant.",

@@ -3074,6 +3074,7 @@
 				"headerKeyPlaceholder": "Header name",
 				"headerValuePlaceholder": "Value",
 				"addHeader": "Add header",
+				"secretsHint": "Saved header values and the body are hidden and shown as ***. Leave *** to keep them. Changing the URL requires entering them again.",
 				"bodyLabel": "Body",
 				"waitMinutesLabel": "Wait (minutes)",
 				"waitMinutesHint": "How long to pause here before continuing to the next node.",

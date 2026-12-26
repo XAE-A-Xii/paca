@@ -3044,6 +3044,7 @@
 				"headerKeyPlaceholder": "请求头名称",
 				"headerValuePlaceholder": "值",
 				"addHeader": "添加请求头",
+				"secretsHint": "已保存的请求头值和请求体会被隐藏并显示为 ***。保留 *** 即可沿用原值。更改 URL 后需要重新输入。",
 				"bodyLabel": "请求体",
 				"waitMinutesLabel": "等待时间（分钟）",
 				"waitMinutesHint": "在继续下一个节点之前，在此暂停多长时间。",

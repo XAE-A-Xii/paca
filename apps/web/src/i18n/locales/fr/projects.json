@@ -440,6 +440,7 @@
 			"generating": "Génération…",
 			"generateFailed": "Impossible de générer un token. Veuillez réessayer.",
 			"tokenWarning": "Copiez-le maintenant — il ne sera plus jamais affiché.",
+			"insecureWarning": "Cette instance utilise HTTP non chiffré : le pont refusera donc de se connecter. Configurez HTTPS, ou ajoutez {{flag}} à la fin de la commande si vous acceptez que d'autres personnes sur le réseau puissent lire votre jeton et vos conversations.",
 			"powershellHint": "Sous PowerShell (Windows), exécutez plutôt ceci :",
 			"claudeSetupTokenHint": "Claude Code nécessite également sa propre connexion unique — exécutez ceci avant de démarrer le pont ci-dessous, sinon le pont n'aura rien avec quoi s'authentifier :",
 			"claudeOauthExportHint": "Cette commande ne fait qu'afficher le jeton — copiez-le et exportez-le pour que le pont puisse réellement l'utiliser :",

@@ -65,6 +65,25 @@ go build -o paca-acp-bridge ./cmd/paca-acp-bridge
 PACA_ACP_TOKEN=<token> ./paca-acp-bridge run --agent-id <agent-id> --server <url>
 ```
 
+### Use HTTPS
+
+The connection carries the bridge token, your task prompts, and everything the
+agent sends back. The bridge therefore connects to `https://` / `wss://`
+servers, and accepts unencrypted `http://` / `ws://` only for this machine
+(`localhost`, `127.0.0.0/8`, `[::1]`). This also applies to redirects.
+
+If your instance is served over plain HTTP, for example on a home or office
+network, set up HTTPS. If you can't, and you accept that anyone who can watch
+that network can steal the token and read or alter the conversations, pass
+`--allow-insecure` or set `PACA_ACP_ALLOW_INSECURE=1`:
+
+```sh
+PACA_ACP_TOKEN=<token> paca-acp-bridge run \
+  --agent-id <agent-id> --server http://192.168.1.10 --allow-insecure
+```
+
+It applies to every agent in the process, including with `--config`.
+
 ### Keeping the bridge token private
 
 The bridge takes `PACA_ACP_TOKEN` out of the environment of every process it
@@ -111,8 +130,8 @@ connecting. Each agent has its own connection, retry loop, workspace, and ACP
 session state. All agents run under the same OS user and share its provider
 environment.
 
-`--log-level`, `--session-scope`, `--session-idle-minutes`, and
-`--auth-method` apply to all agents in the process. Single-agent flags and the
+`--log-level`, `--session-scope`, `--session-idle-minutes`, `--auth-method`,
+and `--allow-insecure` apply to all agents in the process. Single-agent flags and the
 `PACA_ACP_AGENT_ID`, `PACA_ACP_TOKEN`, and `PACA_ACP_SERVER` environment
 variables apply when running without `--config`.
 

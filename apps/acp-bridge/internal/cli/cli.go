@@ -21,8 +21,10 @@ import (
 )
 
 const usage = "usage: PACA_ACP_TOKEN=<token> paca-acp-bridge run --agent-id <id> --server <url> " +
-	"[--workspace <path>] [--log-level <level>] [--session-scope <scope>] [--session-idle-minutes <n>] [--auth-method <id>]\n" +
-	"       paca-acp-bridge run --config <file> [--log-level <level>] [--session-scope <scope>] [--session-idle-minutes <n>] [--auth-method <id>]\n" +
+	"[--workspace <path>] [--log-level <level>] [--session-scope <scope>] [--session-idle-minutes <n>] [--auth-method <id>] " +
+	"[--allow-insecure]\n" +
+	"       paca-acp-bridge run --config <file> [--log-level <level>] [--session-scope <scope>] [--session-idle-minutes <n>] " +
+	"[--auth-method <id>] [--allow-insecure]\n" +
 	"       paca-acp-bridge version"
 
 // envOr returns os.Getenv(key) if set and non-empty, else fallback.
@@ -41,6 +43,12 @@ func envIntOr(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// envBool reports whether env var key is set to a true value ("1", "true", ...).
+func envBool(key string) bool {
+	v, err := strconv.ParseBool(os.Getenv(key))
+	return err == nil && v
 }
 
 // Main is the CLI's entrypoint, returning the process exit code. version is
@@ -78,6 +86,9 @@ func Main(argv []string, version string) int {
 	authMethod := fs.String("auth-method", os.Getenv("PACA_ACP_AUTH_METHOD"),
 		"ACP authentication method id to use when the agent advertises one (or PACA_ACP_AUTH_METHOD); "+
 			"default: the only advertised method, when there is exactly one")
+	allowInsecure := fs.Bool("allow-insecure", envBool("PACA_ACP_ALLOW_INSECURE"),
+		"Allow an unencrypted http:// or ws:// server on another machine. The bridge token and all "+
+			"conversation traffic can then be read on the network. Or PACA_ACP_ALLOW_INSECURE=1.")
 
 	if err := fs.Parse(argv[1:]); err != nil {
 		return 2
@@ -131,6 +142,16 @@ func Main(argv []string, version string) int {
 		}
 	}
 
+	if err := bridge.CheckServerURL(config.server, *allowInsecure); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
+	if bridge.CheckServerURL(config.server, false) != nil {
+		log.Warn("connecting without encryption: the bridge token and all conversation traffic " +
+			"can be read by anyone on the network path")
+	}
+	config.allowInsecure = *allowInsecure
+
 	// signal.NotifyContext, not the default SIGTERM-kills-immediately
 	// behavior: a process manager stopping a backgrounded daemon sends
 	// SIGTERM, and without this the connection (and whatever turn_status
@@ -167,6 +188,7 @@ func runBridges(ctx context.Context, config bridgeConfig, version string, settin
 				"session_scope", cfg.Scope, "session_idle_minutes", int(cfg.IdleTimeout/time.Minute))
 			client := bridge.New(config.server, agent.id, agent.token, agent.workspace, agentLog,
 				runner.New(agent.workspace, cfg, agentLog))
+			client.AllowInsecure = config.allowInsecure
 			if err := client.RunForever(ctx); err != nil && ctx.Err() == nil {
 				agentLog.Error("bridge exited with error", "error", err)
 				failed.Store(true)

@@ -717,7 +717,7 @@ func New(cfg *config.Config) (*App, error) {
 		User:                handler.NewUserHandler(userService, authService).WithAvatarService(attachmentService),
 		Role:                handler.NewRoleHandler(roleService),
 		Roles:               roleRepo,
-		ProjectActivity:     handler.NewProjectActivityHandler(activityLog, attachmentService),
+		ProjectActivity:     handler.NewProjectActivityHandler(activityLog, attachmentService).WithListScoper(authorizer),
 		ProjectExport:       handler.NewProjectExportHandler(projectExportService),
 		Project: handler.NewProjectHandler(
 			projectService,

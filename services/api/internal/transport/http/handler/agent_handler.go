@@ -2385,7 +2385,12 @@ func (h *AgentHandler) ListAgentActivities(w http.ResponseWriter, r *http.Reques
 		f.EntityTypes = agentActivityEntityTypes
 	}
 
-	items, hasMore, err := h.activities.List(r.Context(), f, pageSize)
+	ctx, err := scopedContexts(r, h.listScoper, projectID, activityReads...)
+	if err != nil {
+		presenter.Error(w, r, err)
+		return
+	}
+	items, hasMore, err := h.activities.List(ctx, f, pageSize)
 	if err != nil {
 		presenter.Error(w, r, err)
 		return

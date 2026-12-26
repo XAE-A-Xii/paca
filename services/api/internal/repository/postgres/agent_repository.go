@@ -980,13 +980,24 @@ func (r *AgentRepository) LiveHandlesTaken(ctx context.Context, handles []string
 // four queries. An agent not visible in the project has no entry.
 func (r *AgentRepository) FindVisibleAgentsInProject(ctx context.Context, projectID uuid.UUID, agentIDs []uuid.UUID) (map[uuid.UUID]*agentdom.Agent, error) {
 	ids := uuidStrings(agentIDs)
-	var rows []agentRecord
-	if err := r.db.SelectContext(ctx, &rows, `
-		SELECT `+agentSelectCols+`
-		FROM `+agentFrom+`
+	query := `
+		SELECT ` + agentSelectCols + `
+		FROM ` + agentFrom + `
 		JOIN project_members pm ON pm.account_id = a.id AND pm.deleted_at IS NULL AND pm.project_id = $1
-		WHERE a.id = ANY($2::uuid[]) AND ac.deleted_at IS NULL`,
-		projectID.String(), ids); err != nil {
+		WHERE a.id = ANY($2::uuid[]) AND ac.deleted_at IS NULL`
+	sink := &argList{args: []any{projectID.String(), ids}}
+	clause, none, err := scopeSQL(ctx, "agent", agentScopeColumns, sink)
+	if err != nil {
+		return nil, err
+	}
+	if none {
+		return map[uuid.UUID]*agentdom.Agent{}, nil
+	}
+	if clause != "" {
+		query += " AND " + clause
+	}
+	var rows []agentRecord
+	if err := r.db.SelectContext(ctx, &rows, query, sink.args...); err != nil {
 		return nil, err
 	}
 	out := make(map[uuid.UUID]*agentdom.Agent, len(rows))
@@ -1444,11 +1455,23 @@ func (r *AgentRepository) ListConversations(ctx context.Context, in agentdom.Lis
 		if clause != "" {
 			b.whereClauses = append(b.whereClauses, clause)
 		}
+		// And the agent each one belongs to, when a scope for agents is
+		// attached: a Deny on an agent closes its conversations.
+		clause, none, err = scopeSQL(ctx, "agent", conversationAgentScopeColumns, b)
+		if err != nil {
+			return nil, false, err
+		}
+		if none {
+			return []*agentdom.AgentConversation{}, false, nil
+		}
+		if clause != "" {
+			b.whereClauses = append(b.whereClauses, clause)
+		}
 	} else if in.GlobalOnly {
 		b.whereClauses = append(b.whereClauses, "project_id IS NULL")
 		// A global chat is authorized on its agent ("agent/<id>"), so the scope
 		// attached for agents applies to the agent of each conversation.
-		clause, none, err := scopeSQL(ctx, "agent", globalConversationAgentScopeColumns, b)
+		clause, none, err := scopeSQL(ctx, "agent", conversationAgentScopeColumns, b)
 		if err != nil {
 			return nil, false, err
 		}

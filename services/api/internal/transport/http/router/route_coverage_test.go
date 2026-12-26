@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -491,7 +492,7 @@ func isAttrsGate(resource string) bool {
 	return resource == resTaskAttrs || resource == resDocAttrs || resource == resTaskPositionItems || resource == resTaskLinkTarget ||
 		resource == resTaskBulkChange || resource == resTaskBulkItems ||
 		resource == resViewAttrs || resource == resViewReorderItems || resource == resDocView ||
-		resource == resFileDocsArea || resource == resDocTree || resource == resConfigBundleExportAgents
+		resource == resFileDocsArea || resource == resDocTree || resource == resConfigBundleExport
 }
 
 func isAssignGate(resource string) bool {
@@ -1134,14 +1135,14 @@ func TestRouteCoverage_ConfigBundleExportGate(t *testing.T) {
 	for _, rt := range walkGates(t, coverageDeps(newTestIAM(&iamUserStore{}))) {
 		var got []string
 		for _, g := range rt.gates {
-			if g.resource == resConfigBundleExportAgents {
+			if g.resource == resConfigBundleExport {
 				got = append(got, g.resource)
 			}
 		}
 		if rt.key() == wantRoute {
 			seen = true
-			if len(got) != 1 || got[0] != resConfigBundleExportAgents {
-				t.Errorf("%s: config-bundle export gates %v, want [%s]", rt.key(), got, resConfigBundleExportAgents)
+			if len(got) != 1 || got[0] != resConfigBundleExport {
+				t.Errorf("%s: config-bundle export gates %v, want [%s]", rt.key(), got, resConfigBundleExport)
 			}
 		} else if len(got) > 0 {
 			t.Errorf("%s: unexpected config-bundle export gate %v", rt.key(), got)
@@ -1294,6 +1295,35 @@ func TestRouteCoverage_FileDocsGates(t *testing.T) {
 	for k := range fileDocsGates {
 		if !seen[k] {
 			t.Errorf("%q is not a registered route", k)
+		}
+	}
+}
+
+// A project conversation reaches its agent, and a message or retry reaches an
+// environment: every by-id conversation route gates on the agent, and those two
+// on the environment too (GHSA-q6g7-6rw4-r4ff MED-02).
+func TestRouteCoverage_ConversationGates(t *testing.T) {
+	const project = "/api/v1/projects/{projectId}/conversations/{conversationId}"
+	for _, rt := range walkGates(t, coverageDeps(newTestIAM(&iamUserStore{}))) {
+		var got []string
+		for _, g := range rt.gates {
+			switch g.resource {
+			case resConversationAgent, resConversationEnvironment, resRetryEnvironment:
+				got = append(got, g.resource)
+			}
+		}
+		var want []string
+		if strings.Contains(rt.pattern, project) || strings.Contains(rt.pattern, "/agents/me/conversations/") {
+			want = []string{resConversationAgent}
+		}
+		switch rt.key() {
+		case "POST " + project + "/messages":
+			want = append(want, resConversationEnvironment)
+		case "POST " + project + "/retry":
+			want = append(want, resRetryEnvironment)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: conversation gates %v, want %v", rt.key(), got, want)
 		}
 	}
 }

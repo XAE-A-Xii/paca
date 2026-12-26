@@ -2858,7 +2858,7 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 			if httpClient == nil {
 				httpClient = &http.Client{Timeout: 30 * time.Second}
 			}
-			httpClient = withPrivateHostRedirectGuard(httpClient, p.Manifest.Backend.AllowedOutboundDomains, r.services.FetchPrivateHosts)
+			httpClient = withFetchRedirectGuard(httpClient, p.Manifest.Backend.AllowedOutboundDomains, r.services.FetchPrivateHosts)
 
 			var bodyReader io.Reader
 			if req.Body != "" {
@@ -2888,6 +2888,10 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 
 			resp, err := httpClient.Do(httpReq)
 			if err != nil {
+				var refused *redirectRefusedError
+				if errors.As(err, &refused) {
+					err = refused
+				}
 				writeErr("fetch: " + err.Error())
 				return
 			}
@@ -3068,40 +3072,6 @@ func manifestAllowsAnyHost(allowed []string) bool {
 		}
 	}
 	return false
-}
-
-// withPrivateHostRedirectGuard returns a client that applies the conditions of
-// the private host exception to redirects as well. isAllowedFetchDomain only
-// sees the first URL, so without this a public host could downgrade a listed
-// host to plain http. The dialer already refuses a listed host the manifest
-// does not name; checking it here too fails earlier, with a clearer error.
-//
-// With no private hosts configured the client is returned unchanged.
-func withPrivateHostRedirectGuard(client *http.Client, allowed []string, privateHosts *netguard.PrivateHosts) *http.Client {
-	if privateHosts.Empty() {
-		return client
-	}
-	guarded := *client
-	guarded.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		// The transport dials the IDNA form of the name, so the check must too,
-		// or "ｇｉｔｌａｂ.internal" would slip past a listed "gitlab.internal".
-		host, err := netguard.CanonicalHost(req.URL.Hostname())
-		if err != nil {
-			return fmt.Errorf("redirect to %q not permitted: %w", req.URL.Hostname(), err)
-		}
-		if privateHosts.Contains(host) && (!strings.EqualFold(req.URL.Scheme, "https") || !manifestNamesHost(allowed, host)) {
-			return fmt.Errorf("redirect to %q not permitted", host)
-		}
-		if client.CheckRedirect != nil {
-			return client.CheckRedirect(req, via)
-		}
-		// http.Client's default policy, which setting CheckRedirect replaces.
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	}
-	return &guarded
 }
 
 func normalizeFetchMethod(raw string) (string, bool) {

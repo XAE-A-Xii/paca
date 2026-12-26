@@ -527,7 +527,7 @@ func New(cfg *config.Config) (*App, error) {
 		// netguard's own package doc says it was built for but never got
 		// wired up. PLUGIN_FETCH_PRIVATE_HOSTS relaxes the IP rule for the
 		// listed hosts only, for this client only; the pin stays.
-		HTTPClient:             netguard.NewSafeHTTPClientWithPrivateHosts(30*time.Second, fetchPrivateHosts),
+		HTTPClient:             netguard.NewPluginFetchClient(30*time.Second, fetchPrivateHosts),
 		FetchPrivateHosts:      fetchPrivateHosts,
 		Authorizer:             authorizer,
 		Cache:                  cacheStore,

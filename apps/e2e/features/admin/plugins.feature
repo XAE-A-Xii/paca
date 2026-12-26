@@ -106,6 +106,21 @@ Feature: Plugin settings
       Then the install request should approve "ENCRYPTION_KEY"
 
   @authenticated
+  Rule: Privileged permissions are spelled out before they are approved
+
+    Scenario: The server refuses to install until every permission is approved
+      Given a plugin asking for a secret column, any host, email and password tokens
+      When an administrator installs it approving only some of them
+      Then the install should be refused and name the missing permission
+      And approving all of them should install it
+
+    Scenario: The dialog lists what each permission allows
+      Given the marketplace lists "Time Logging" as requesting those permissions
+      When the user clicks "Install" on the "Time Logging" card
+      Then the approval dialog should describe each permission
+      And clicking "Allow" should send the approval
+
+  @authenticated
   Rule: Extension Point Layout tab
 
     Background:

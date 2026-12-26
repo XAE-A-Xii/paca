@@ -134,9 +134,8 @@ type ServerConfig struct {
 	// across subdomains. Changing it invalidates every registered passkey.
 	PasskeyRPID string
 	// CORSAllowedOrigins is the allow-list of frontend origins permitted to
-	// make cross-origin requests. A single "*" (the default, for backward
-	// compatibility with existing deployments that don't set CORS_ORIGINS)
-	// reflects Access-Control-Allow-Origin: * for every request; any other
+	// make cross-origin requests. Empty (the default) allows none; a single
+	// "*" reflects Access-Control-Allow-Origin: * for every request; any other
 	// value is an exact-match allow-list. Configure via the comma-separated
 	// CORS_ORIGINS environment variable, e.g. "https://paca.example.com".
 	CORSAllowedOrigins []string
@@ -275,6 +274,10 @@ type PluginsConfig struct {
 	// (PLUGIN_FETCH_ALLOW_CGNAT). False by default because some cloud metadata
 	// endpoints also live in this range.
 	FetchAllowCGNAT bool
+
+	// SMTPAllowedPorts are the ports paca.send_email may dial
+	// (PLUGIN_SMTP_ALLOWED_PORTS). Empty means the standard mail ports.
+	SMTPAllowedPorts []int
 
 	// Limits holds resource limits enforced on plugin WASM execution.
 	Limits PluginLimitsConfig

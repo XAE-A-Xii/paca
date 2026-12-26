@@ -121,6 +121,9 @@ type HostServices struct {
 	// function. May be nil, in which case password_set_token_issue always
 	// returns an error.
 	PasswordSetTokenIssuer PasswordSetTokenIssuer
+	// SMTPPorts are the ports paca.send_email may dial. Empty means
+	// defaultSMTPPorts.
+	SMTPPorts []int
 }
 
 // SettingsReader resolves the workspace's current public branding for the
@@ -1489,13 +1492,15 @@ var coreSensitiveFields = map[string][]string{
 // by coreSensitiveFields as before — these tables have no sensitive value
 // column to redact, so an ordinary SELECT already returns everything.
 var alwaysBlockedWriteTables = map[string]struct{}{
-	"roles":               {},
-	"role_attachments":    {},
-	"project_members":     {},
-	"users":               {},
-	"accounts":            {},
-	"api_keys":            {},
-	"password_set_tokens": {},
+	"roles":                 {},
+	"role_attachments":      {},
+	"project_members":       {},
+	"project_groups":        {},
+	"project_group_members": {},
+	"users":                 {},
+	"accounts":              {},
+	"api_keys":              {},
+	"password_set_tokens":   {},
 	// Sign-in: a row here is a way into someone's account, or decides how
 	// accounts are signed in to (GHSA-75qh-5vr2-p56q).
 	"auth_security_settings": {},
@@ -1889,7 +1894,7 @@ func (r *Runtime) sensitiveTableColumns(callerSchema string, ref tableRef) (owne
 }
 
 // isRequestedSensitiveField reports whether caller's own manifest declares
-// wanting access to table.column, where owner is "" for a core field or the
+// wanting access to table.column, and an administrator approved it, where owner is "" for a core field or the
 // owning plugin's ID for a field declared sensitive in that plugin's own
 // SensitiveFields.
 func isRequestedSensitiveField(caller plugindom.Plugin, owner, table, col string) bool {
@@ -1904,7 +1909,7 @@ func isRequestedSensitiveField(caller plugindom.Plugin, owner, table, col string
 	}
 	for _, f := range caller.Manifest.Backend.RequestedSensitiveFields {
 		if strings.EqualFold(f, key) {
-			return true
+			return slices.Contains(caller.GrantedConfigKeys, plugindom.SensitiveFieldCapability(key))
 		}
 	}
 	return false
@@ -1999,7 +2004,7 @@ func (r *Runtime) checkWriteAllowed(caller plugindom.Plugin, sqlStr, funcName st
 			if isRequestedSensitiveField(caller, owner, ref.table, col) {
 				continue
 			}
-			return fmt.Errorf("%s: table %q has sensitive fields this plugin has not requested access to (declare requestedSensitiveFields in plugin.json)", funcName, ref.table)
+			return fmt.Errorf("%s: table %q has sensitive fields this plugin has no access to (declare requestedSensitiveFields in plugin.json and have an administrator approve them)", funcName, ref.table)
 		}
 	}
 	return nil
@@ -2097,8 +2102,8 @@ func (r *Runtime) loadTaskAssigneeIDs(ctx context.Context, taskIDs []uuid.UUID) 
 
 // registerCoreFunctions adds paca.tasks_list, paca.task_get,
 // paca.project_get, paca.members_list to the host module builder.
-// All results are scoped to the authorised project extracted from the
-// request context value set by the Gin auth middleware.
+// While serving a request in a project they return that project's data only;
+// otherwise the plugin names the project, as it can through db_query.
 func (r *Runtime) registerCoreFunctions(b wazero.HostModuleBuilder, _ plugindom.Plugin) {
 	// paca.tasks_list(projectIdPtr, projectIdLen) -> (jsonPtr, jsonLen)
 	b.NewFunctionBuilder().
@@ -2107,6 +2112,10 @@ func (r *Runtime) registerCoreFunctions(b wazero.HostModuleBuilder, _ plugindom.
 			projectID, err := uuid.Parse(projectIDStr)
 			if err != nil {
 				copy(stack, writeErrorResult(ctx, m, fmt.Errorf("paca.tasks_list: invalid project_id: %w", err)))
+				return
+			}
+			if err := checkRequestProject(ctx, projectID); err != nil {
+				copy(stack, writeErrorResult(ctx, m, fmt.Errorf("paca.tasks_list: %w", err)))
 				return
 			}
 
@@ -2173,9 +2182,14 @@ func (r *Runtime) registerCoreFunctions(b wazero.HostModuleBuilder, _ plugindom.
 				return
 			}
 
-			row := r.services.DB.QueryRowContext(ctx,
-				`SELECT id, project_id, title, status_id, task_number
-				 FROM tasks WHERE id = $1 AND deleted_at IS NULL`, taskID)
+			query := `SELECT id, project_id, title, status_id, task_number
+				 FROM tasks WHERE id = $1 AND deleted_at IS NULL`
+			args := []any{taskID}
+			if scope := requestProject(ctx); scope != "" {
+				query += ` AND project_id = $2`
+				args = append(args, scope)
+			}
+			row := r.services.DB.QueryRowContext(ctx, query, args...)
 			var (
 				id, projectID uuid.UUID
 				title         string
@@ -2208,6 +2222,10 @@ func (r *Runtime) registerCoreFunctions(b wazero.HostModuleBuilder, _ plugindom.
 				copy(stack, writeErrorResult(ctx, m, err))
 				return
 			}
+			if err := checkRequestProject(ctx, projectID); err != nil {
+				copy(stack, writeErrorResult(ctx, m, fmt.Errorf("paca.project_get: %w", err)))
+				return
+			}
 
 			row := r.services.DB.QueryRowContext(ctx,
 				`SELECT id, name, description, task_id_prefix FROM projects WHERE id = $1`, projectID)
@@ -2233,13 +2251,18 @@ func (r *Runtime) registerCoreFunctions(b wazero.HostModuleBuilder, _ plugindom.
 				copy(stack, writeErrorResult(ctx, m, err))
 				return
 			}
+			if err := checkRequestProject(ctx, projectID); err != nil {
+				copy(stack, writeErrorResult(ctx, m, fmt.Errorf("paca.members_list: %w", err)))
+				return
+			}
 
 			rows, err := r.services.DB.QueryContext(ctx,
 				`SELECT pm.id, u.username, ac.name AS full_name,
 				        COALESCE((SELECT string_agg(r.name, ', ' ORDER BY r.name)
-				                    FROM role_attachments ra JOIN roles r ON r.id = ra.role_id
-				                   WHERE ra.project_id = pm.project_id
-				                     AND ra.account_id = pm.account_id), '') AS role_name
+				                    FROM roles r
+				                   WHERE r.id IN (SELECT ra.role_id FROM effective_role_attachments ra
+				                                   WHERE ra.project_id = pm.project_id
+				                                     AND ra.account_id = pm.account_id)), '') AS role_name
 				 FROM project_members pm
 				 JOIN users u ON u.id = pm.account_id
 				 JOIN accounts ac ON ac.id = u.id
@@ -2477,6 +2500,8 @@ func (r *Runtime) registerHTTPFunctions(b wazero.HostModuleBuilder, p plugindom.
 
 func (r *Runtime) registerEventFunctions(b wazero.HostModuleBuilder, p plugindom.Plugin) {
 	// paca.event_emit(topicPtr, topicLen, payloadPtr, payloadLen) -> (ok i32)
+	// Refused (ok = 0) for a topic that is not the plugin's own, and for a
+	// payload naming another project than the request's — see hostscope.go.
 	b.NewFunctionBuilder().
 		WithGoModuleFunction(api.GoModuleFunc(func(ctx context.Context, m api.Module, stack []uint64) {
 			topic, _ := readString(m, stack[0], stack[1])
@@ -2487,6 +2512,16 @@ func (r *Runtime) registerEventFunctions(b wazero.HostModuleBuilder, p plugindom
 				_ = json.Unmarshal([]byte(payload), &v)
 				if v == nil {
 					v = map[string]any{}
+				}
+				if !mayEmitTopic(p.Name, topic) {
+					r.log.Warn("paca.event_emit: topic is not the plugin's own", "plugin", p.Name, "topic", topic)
+					stack[0] = 0
+					return
+				}
+				if err := checkPayloadProject(ctx, v); err != nil {
+					r.log.Warn("paca.event_emit", "plugin", p.Name, "topic", topic, "error", err)
+					stack[0] = 0
+					return
 				}
 				if err := r.services.Publisher.Publish(ctx, "paca.events", map[string]any{
 					"type":    topic,
@@ -2547,6 +2582,13 @@ func (r *Runtime) registerEventFunctions(b wazero.HostModuleBuilder, p plugindom
 			taskID, err := uuid.Parse(inp.TaskID)
 			if err != nil {
 				r.log.Warn("paca.activity_record: invalid task_id", "plugin", p.Name, "task_id", inp.TaskID)
+				stack[0] = 0
+				return
+			}
+
+			if !mayRecordActivity(p.Name, inp.ActivityType) {
+				r.log.Warn("paca.activity_record: activity type is not the plugin's to record",
+					"plugin", p.Name, "activity_type", inp.ActivityType)
 				stack[0] = 0
 				return
 			}
@@ -2809,7 +2851,7 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 			}
 
 			// Validate the target domain against the plugin's allowlist.
-			if !isAllowedFetchDomain(ctx, req.URL, p.Manifest.Backend.AllowedOutboundDomains, r.services.FetchPrivateHosts) {
+			if !isAllowedFetchDomain(ctx, req.URL, outboundDomains(p), r.services.FetchPrivateHosts) {
 				writeErr("fetch: domain not permitted by plugin manifest")
 				return
 			}
@@ -2819,7 +2861,7 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 			if httpClient == nil {
 				httpClient = &http.Client{Timeout: 30 * time.Second}
 			}
-			httpClient = withPrivateHostRedirectGuard(httpClient, p.Manifest.Backend.AllowedOutboundDomains, r.services.FetchPrivateHosts)
+			httpClient = withFetchRedirectGuard(httpClient, outboundDomains(p), r.services.FetchPrivateHosts)
 
 			var bodyReader io.Reader
 			if req.Body != "" {
@@ -2849,6 +2891,10 @@ func (r *Runtime) registerFetchFunction(b wazero.HostModuleBuilder, p plugindom.
 
 			resp, err := httpClient.Do(httpReq)
 			if err != nil {
+				var refused *redirectRefusedError
+				if errors.As(err, &refused) {
+					err = refused
+				}
 				writeErr("fetch: " + err.Error())
 				return
 			}
@@ -2996,6 +3042,19 @@ func isAllowedFetchDomain(ctx context.Context, rawURL string, allowed []string, 
 // private addresses.
 var fetchLookupIPAddr = net.DefaultResolver.LookupIPAddr
 
+// outboundDomains is the fetch allowlist p may use: its manifest's, without
+// "*" unless an administrator approved calling any host.
+func outboundDomains(p plugindom.Plugin) []string {
+	if p.Manifest.Backend == nil {
+		return nil
+	}
+	allowed := p.Manifest.Backend.AllowedOutboundDomains
+	if slices.Contains(p.GrantedConfigKeys, plugindom.CapabilityAnyHost) {
+		return allowed
+	}
+	return slices.DeleteFunc(slices.Clone(allowed), func(a string) bool { return strings.TrimSpace(a) == "*" })
+}
+
 // manifestNamesHost reports whether allowed names host. host must already be
 // canonical (netguard.CanonicalHost); manifest entries are canonicalized here,
 // and an entry with no canonical form names nothing.
@@ -3029,40 +3088,6 @@ func manifestAllowsAnyHost(allowed []string) bool {
 		}
 	}
 	return false
-}
-
-// withPrivateHostRedirectGuard returns a client that applies the conditions of
-// the private host exception to redirects as well. isAllowedFetchDomain only
-// sees the first URL, so without this a public host could downgrade a listed
-// host to plain http. The dialer already refuses a listed host the manifest
-// does not name; checking it here too fails earlier, with a clearer error.
-//
-// With no private hosts configured the client is returned unchanged.
-func withPrivateHostRedirectGuard(client *http.Client, allowed []string, privateHosts *netguard.PrivateHosts) *http.Client {
-	if privateHosts.Empty() {
-		return client
-	}
-	guarded := *client
-	guarded.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		// The transport dials the IDNA form of the name, so the check must too,
-		// or "ｇｉｔｌａｂ.internal" would slip past a listed "gitlab.internal".
-		host, err := netguard.CanonicalHost(req.URL.Hostname())
-		if err != nil {
-			return fmt.Errorf("redirect to %q not permitted: %w", req.URL.Hostname(), err)
-		}
-		if privateHosts.Contains(host) && (!strings.EqualFold(req.URL.Scheme, "https") || !manifestNamesHost(allowed, host)) {
-			return fmt.Errorf("redirect to %q not permitted", host)
-		}
-		if client.CheckRedirect != nil {
-			return client.CheckRedirect(req, via)
-		}
-		// http.Client's default policy, which setting CheckRedirect replaces.
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	}
-	return &guarded
 }
 
 func normalizeFetchMethod(raw string) (string, bool) {

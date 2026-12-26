@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "要求存取：{{keys}}",
-				"pending": "讀取 {{keys}} 需要你的核准",
+				"pending": "需要您核准：{{keys}}",
 				"approve": "核准",
-				"dialogTitle": "允許存取敏感資料？",
-				"dialogDescription": "{{plugin}} 要求讀取 {{keys}}。此金鑰可解密 Paca 儲存的機密資訊，包括其他外掛的權杖。僅在你信任外掛作者時才允許。",
+				"dialogTitle": "允許這些權限？",
+				"dialogDescription": "{{plugin}} 要求以下權限。僅在您信任此外掛程式作者時才允許。",
 				"confirm": "允許",
-				"cancel": "取消"
+				"cancel": "取消",
+				"capabilities": {
+					"encryptionKey": "用於解密 Paca 所儲存機密的金鑰 (ENCRYPTION_KEY)",
+					"sensitiveField": "{{field}} 中的機密資料",
+					"anyHost": "將資料傳送到網際網路上的任何主機",
+					"sendEmail": "透過其選擇的任何郵件伺服器寄送電子郵件",
+					"passwordSetToken": "建立可設定使用者密碼的權杖"
+				}
 			}
 		}
 	},

@@ -77,17 +77,26 @@ Backed by the host's shared Valkey/Redis instance, keyed under a per-plugin name
 
 | Function | Description |
 |---|---|
-| `paca.tasks_list(req_ptr, req_len, resp_ptr, max_len) → resp_len` | List tasks for the authorised project(s) with filter options. |
-| `paca.task_get(req_ptr, req_len, resp_ptr, max_len) → resp_len` | Get a single task by ID (project scope enforced). |
+| `paca.tasks_list(req_ptr, req_len, resp_ptr, max_len) → resp_len` | List a project's tasks. |
+| `paca.task_get(req_ptr, req_len, resp_ptr, max_len) → resp_len` | Get a single task by ID. |
 | `paca.project_get(req_ptr, req_len, resp_ptr, max_len) → resp_len` | Get project metadata. |
 | `paca.members_list(req_ptr, req_len, resp_ptr, max_len) → resp_len` | List project members. |
+
+While a plugin serves a request on a route with a project-scoped `requireActions` gate, these four return that project's data only. Elsewhere (event handlers, automation nodes, global routes) the plugin names the project: plugins are trusted with data across projects.
 
 #### Event System
 
 | Function | Description |
 |---|---|
 | `paca.event_subscribe(event_ptr, event_len) → ok` | Subscribe to a named core domain event (e.g., `task.created`, `sprint.closed`). Events are delivered at plugin startup based on manifest declarations. |
-| `paca.event_emit(req_ptr, req_len) → ok` | Emit a plugin-namespaced event (e.g., `com.paca.bdd.scenario_created`) to the Valkey Stream for consumption by the realtime service or other listeners. |
+| `paca.event_emit(req_ptr, req_len) → ok` | Emit a plugin-namespaced event (e.g., `com.paca.bdd.scenario_created`) to the realtime channel and, when it is an automation trigger's `eventTopic`, to the automation engine. |
+| `paca.activity_record(payload_ptr, payload_len) → ok` | Record an activity on a task of the request's project, attributed to the caller. |
+
+What a plugin may emit or record is limited; a refused call returns `ok = 0` and is logged:
+
+- An event topic starts with the plugin's ID (`com.paca.example.`) or its short namespace, the ID's last segment in snake_case (`time_logging.` for `com.paca.time-logging`). The first segment cannot be one the core uses (`task`, `doc`, `notification`, `iam`, `agent`, `git`, ...), and a plugin cannot emit another plugin's trigger topic.
+- In a project request, a `project_id` in the event payload must be that project.
+- An activity type is either a topic of the plugin's own or a `task.` type the core does not use, such as `task.checklist.created`. `task.created`, `task.updated`, `task.comment.*`, `task.link.*`, `task.attachment.*` and `comment` are refused.
 
 #### HTTP Response (used inside route handlers)
 
@@ -447,9 +456,11 @@ With Helm, step 2 needs the plugins volume still mounted, so run it before setti
 
 ## Outbound Requests
 
-`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host. Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
+`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host, once an administrator approves it (see [Permissions](marketplace.md#permissions), which also covers `requestedSensitiveFields`, `email.send` and `users.password_set_token.issue`). Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
 
-Redirects are followed. Only the dial-time address check applies to them: a redirect target does not have to be in the manifest and may use `http`, as long as it does not resolve to a private or internal address.
+Redirects are held to the same rules: every hop must be an `https` URL whose host the manifest allows, or the request fails. Declare each host an API redirects between. The one exception is log downloads that an API serves from separate storage through a signed URL: a `GET` or `HEAD` answered by `api.github.com` with a redirect to `productionresultssa*.blob.core.windows.net`, or by `api.bitbucket.org` with a redirect to `*.amazonaws.com` S3, is followed with only the `Accept` and `Range` headers.
+
+`paca.fetch` connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`: through a proxy, the address check would apply to the proxy and not to the target.
 
 ### Hosts on a private network
 
@@ -466,11 +477,17 @@ A request to a private address then needs all of the following:
 - The URL is `https`, and the certificate is trusted by the API container. For an internal CA, mount a bundle holding the system roots and your CA into the `api` service and set `SSL_CERT_FILE` to its path, in a Compose override or the Helm chart's pod spec.
 - The address is in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or `fc00::/7` — or in `100.64.0.0/10` (CGNAT, e.g. Tailscale) if `PLUGIN_FETCH_ALLOW_CGNAT=true` is also set (`false` by default).
 
-A redirect to a listed host must meet the same conditions; redirects to other hosts follow the rule above. Hostnames are compared in the IDNA (punycode) form that is actually dialed, so a Unicode spelling of a listed name counts as that name. The connection stays pinned to the checked address. Everything else stays blocked even for a listed host: loopback, link-local (including `169.254.169.254` and other cloud metadata endpoints), the CGNAT range `100.64.0.0/10` unless `PLUGIN_FETCH_ALLOW_CGNAT=true` is set, and IPv6 transition addresses, whatever IPv4 address they carry.
+Redirects must meet the same conditions. Hostnames are compared in the IDNA (punycode) form that is actually dialed, so a Unicode spelling of a listed name counts as that name. The connection stays pinned to the checked address. Everything else stays blocked even for a listed host: loopback, link-local (including `169.254.169.254` and other cloud metadata endpoints), the CGNAT range `100.64.0.0/10` unless `PLUGIN_FETCH_ALLOW_CGNAT=true` is set, and IPv6 transition addresses, whatever IPv4 address they carry.
 
 > **Security:** listing a host lets the plugins that name it reach that internal service, and the API sends them its responses. List only hosts those plugins are meant to talk to, keep the list short, and treat a change to it like a firewall change. The list also trusts whoever controls the DNS records of those names: they can point a listed name at any other private address, so use names from DNS you control. `PLUGIN_FETCH_ALLOW_CGNAT=true` only opens `100.64.0.0/10` for hosts already in `PLUGIN_FETCH_PRIVATE_HOSTS`, and stays off by default because some cloud metadata endpoints live in that range.
 
+## Outbound Mail
+
+`paca.send_email` opens an SMTP connection to the host and port in the plugin's request, for plugins that declare the `email.send` permission. Loopback, link-local and private addresses are blocked, and the port must be 25, 465, 587 or 2525. An operator can replace that list with `PLUGIN_SMTP_ALLOWED_PORTS` (comma-separated) on the API service. The host is not restricted: a plugin with this permission can send to any public mail server.
+
 ## Security Considerations
+
+- **Route responses are never active content.** They share the app's origin, so the host adds `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` to every response, serves JavaScript content types as `text/plain`, and drops a plugin's own CSP, `Service-Worker-Allowed` and `Clear-Site-Data` headers. JSON and file downloads work as before; an HTML response renders without scripts, styles or images. Ship UI in the frontend bundle instead.
 
 - WASM modules have **no filesystem access** (wazero's WASI filesystem is not mounted).
 - WASM modules have **no raw network access**; all external communication must go through host functions.

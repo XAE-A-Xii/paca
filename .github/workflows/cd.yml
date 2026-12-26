@@ -33,10 +33,11 @@ name: cd
 #     docker-compose.yml — standalone compose (no source tree required)
 #     Caddyfile          — Caddy gateway configuration
 #     .env.production.example — environment variable template
-#     install-acp-bridge.sh — installs the paca-acp-bridge binary below
-#     paca-acp-bridge_<version>_<os>_<arch>.{tar.gz,zip} — ACP bridge local
-#       daemon (Go binary; end users run this on their own machine, so it
-#       ships as release assets rather than a Docker image)
+#     install-cli.sh     — installs the paca binary below (also uploaded as
+#       install-acp-bridge.sh, the name older instructions use)
+#     paca_<version>_<os>_<arch>.{tar.gz,zip} — the paca command line,
+#       local ACP bridge included (Go binary; end users run this on their
+#       own machine, so it ships as release assets rather than a Docker image)
 #     paca-extension.zip — pre-built Chrome extension (unpacked); not on the
 #       Chrome Web Store (see build-extension job below for why), so this
 #       fixed-name zip is what apps/extension/README.md's install steps
@@ -459,7 +460,7 @@ jobs:
       # Chart.yaml's own version/appVersion stay at their checked-in
       # placeholders for local dev (helm lint/template need no release tag to
       # run) — this release's real version is stamped on here instead, the
-      # same way build-acp-bridge/publish-mcp strip the leading "v" from the
+      # same way build-cli/publish-mcp strip the leading "v" from the
       # tag rather than editing a checked-in version field.
       - name: Package chart
         run: |
@@ -631,19 +632,18 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # ACP bridge Go binary → GitHub Release assets
+  # paca command line (Go binary) → GitHub Release assets
   #
-  # apps/acp-bridge is a CLI end users run on their own machine, not a
-  # service Paca deploys — unlike every Docker-image job above, it ships as
+  # apps/cli is a program end users run on their own machine, not a service
+  # Paca deploys — unlike every Docker-image job above, it ships as
   # cross-compiled binaries attached directly to this release rather than a
-  # container. scripts/install-acp-bridge.sh (built and uploaded by the
-  # "Deployment assets" job below, right alongside install.sh/upgrade.sh)
-  # is what the "Install the ACP bridge" step in Paca's Agents UI actually
+  # container. scripts/install-cli.sh (uploaded by the "Deployment assets" job
+  # below, right alongside install.sh/upgrade.sh) is what Paca's Agents UI
   # tells users to run; it detects the caller's OS/arch and downloads
   # whichever archive this job produced matches.
   # ─────────────────────────────────────────────────────────────────────────────
-  build-acp-bridge:
-    name: Build ACP bridge (${{ matrix.goos }}/${{ matrix.goarch }})
+  build-cli:
+    name: Build CLI (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -651,7 +651,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: apps/acp-bridge
+        working-directory: apps/cli
 
     strategy:
       matrix:
@@ -675,10 +675,10 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: "1.26.4"
-          cache-dependency-path: apps/acp-bridge/go.sum
+          cache-dependency-path: apps/cli/go.sum
 
       # Strip the leading 'v' from the release tag (v1.2.3 → 1.2.3) so the
-      # binary's own `paca-acp-bridge version` output — and the archive name
+      # binary's own `paca --version` output — and the archive name
       # below — matches every other artefact's version format.
       - name: Build binary
         env:
@@ -689,13 +689,13 @@ jobs:
           set -euo pipefail
           VERSION="${{ github.event.release.tag_name }}"
           VERSION="${VERSION#v}"
-          BINARY="paca-acp-bridge"
+          BINARY="paca"
           if [ "${{ matrix.goos }}" = "windows" ]; then
-            BINARY="paca-acp-bridge.exe"
+            BINARY="paca.exe"
           fi
           mkdir -p dist
           go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
-            -o "dist/${BINARY}" ./cmd/paca-acp-bridge
+            -o "dist/${BINARY}" ./cmd/paca
 
       # tar.gz for macOS/Linux, zip for Windows — matches what each
       # platform's users actually expect to extract.
@@ -705,13 +705,13 @@ jobs:
           set -euo pipefail
           VERSION="${{ github.event.release.tag_name }}"
           VERSION="${VERSION#v}"
-          NAME="paca-acp-bridge_${VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}"
+          NAME="paca_${VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}"
           cd dist
           if [ "${{ matrix.goos }}" = "windows" ]; then
-            zip "../${NAME}.zip" paca-acp-bridge.exe
+            zip "../${NAME}.zip" paca.exe
             echo "asset=${NAME}.zip" >> "$GITHUB_OUTPUT"
           else
-            tar -czf "../${NAME}.tar.gz" paca-acp-bridge
+            tar -czf "../${NAME}.tar.gz" paca
             echo "asset=${NAME}.tar.gz" >> "$GITHUB_OUTPUT"
           fi
 
@@ -813,15 +813,21 @@ jobs:
         agent-server-goose-image,
         helm-chart,
         publish-mcp,
-        build-acp-bridge,
+        build-cli,
         build-extension,
       ]
     permissions:
       contents: write
+      id-token: write # keyless cosign signature of SHA256SUMS
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.2
+        with:
+          cosign-release: "v3.1.3"
 
       - name: Prepare assets
         run: |
@@ -831,21 +837,22 @@ jobs:
           cp deploy/.env.production.example        .env.production.example
           cp scripts/install.sh                    install.sh
           cp scripts/upgrade.sh                    upgrade.sh
-          cp scripts/install-acp-bridge.sh         install-acp-bridge.sh
-          chmod +x install.sh upgrade.sh install-acp-bridge.sh
+          cp scripts/install-cli.sh                install-cli.sh
+          cp scripts/install-cli.sh                install-acp-bridge.sh
+          chmod +x install.sh upgrade.sh install-cli.sh install-acp-bridge.sh
 
           # Stamp this release's own tag as the scripts' default version. A
           # plain `bash install.sh` / `bash upgrade.sh` / `bash
-          # install-acp-bridge.sh` downloaded from this release then pins to
+          # install-cli.sh` downloaded from this release then pins to
           # a version that's guaranteed to exist, instead of the floating
           # :latest tag, which promote-release only updates once this job
           # has already succeeded. Targets the single
           # `PACA_DEFAULT_VERSION="latest"` line each script keeps for
           # exactly this purpose — see the comment above it in install.sh /
-          # upgrade.sh / install-acp-bridge.sh before changing this pattern.
+          # upgrade.sh / install-cli.sh before changing this pattern.
           VERSION="${{ github.event.release.tag_name }}"
           sed -i "s/^PACA_DEFAULT_VERSION=\"latest\"$/PACA_DEFAULT_VERSION=\"${VERSION}\"/" \
-            install.sh upgrade.sh install-acp-bridge.sh
+            install.sh upgrade.sh install-cli.sh install-acp-bridge.sh
 
       - name: Upload assets to GitHub Release
         env:
@@ -854,11 +861,36 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" \
             install.sh \
             upgrade.sh \
+            install-cli.sh \
             install-acp-bridge.sh \
             docker-compose.yml \
             Caddyfile \
             .env.production.example \
             --clobber
+
+      # One signed list of checksums covering everything users download from
+      # the release: the files above, the paca command line archives and the extension
+      # zip. The installers check it before using a file.
+      - name: Publish signed checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir checksums
+          gh release download "$TAG_NAME" --repo "${{ github.repository }}" --dir checksums \
+            --pattern 'paca_*' --pattern paca-extension.zip
+          cp install.sh upgrade.sh install-cli.sh install-acp-bridge.sh docker-compose.yml Caddyfile checksums/
+          cp .env.production.example checksums/
+          cd checksums
+          # A release download name never starts with a dot: GitHub renames
+          # .env.production.example to default.env.production.example.
+          mv .env.production.example default.env.production.example
+          sha256sum -- * > ../SHA256SUMS
+          cd ..
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          gh release upload "$TAG_NAME" --repo "${{ github.repository }}" \
+            SHA256SUMS SHA256SUMS.sigstore.json --clobber
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Promote release to "Latest"
@@ -891,7 +923,7 @@ jobs:
         agent-server-goose-image,
         helm-chart,
         publish-mcp,
-        build-acp-bridge,
+        build-cli,
         build-extension,
         release-assets,
       ]

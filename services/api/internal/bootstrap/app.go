@@ -48,6 +48,7 @@ import (
 	oauthsvc "github.com/Paca-AI/api/internal/service/oauth"
 	pluginsvc "github.com/Paca-AI/api/internal/service/plugin"
 	projectsvc "github.com/Paca-AI/api/internal/service/project"
+	projectgroupsvc "github.com/Paca-AI/api/internal/service/projectgroup"
 	pushsvc "github.com/Paca-AI/api/internal/service/push"
 	rolesvc "github.com/Paca-AI/api/internal/service/role"
 	serviceaccountsvc "github.com/Paca-AI/api/internal/service/serviceaccount"
@@ -149,6 +150,7 @@ func New(cfg *config.Config) (*App, error) {
 	// cached policies after every committed change, and simulates through the
 	// same engine and action registry the gates use.
 	roleRepo := pgRepo.NewRoleRepository(db)
+	projectGroupRepo := pgRepo.NewProjectGroupRepository(db)
 	// Role and attachment changes, and accounts losing their access, are
 	// announced to services/realtime so open sockets are re-checked at once.
 	iamNotifier := events.NotifyIAMChanges(authorizer, publisher)
@@ -222,6 +224,7 @@ func New(cfg *config.Config) (*App, error) {
 	projectService := projectsvc.NewCachedService(projectServiceBase, cacheStore, cfg.Cache.ProjectTTL, log)
 	// Member lists show each member's roles, so changing them drops the cache.
 	roleService = roleService.WithMembersCache(projectService)
+	groupAccess := projectsvc.NewGroupAccess(projectRepo, projectService, iamNotifier, activityRecorder)
 	taskService := tasksvc.NewCachedService(tasksvc.New(taskRepo).WithAutomationStatusChecker(rawAutomationRepo).WithReferenceLookups(sprintRepo, projectRepo).WithActivityRecorder(activityRecorder), cacheStore, cfg.Cache.ConfigTTL, log)
 	sprintService := sprintsvc.NewCachedSprintService(sprintsvc.New(sprintRepo, taskRepo, publisher), cacheStore, cfg.Cache.SprintTTL, log)
 	viewService := sprintsvc.NewCachedViewService(sprintsvc.NewViewService(viewRepo, sprintRepo, taskRepo, publisher), cacheStore, cfg.Cache.SprintTTL, log)
@@ -243,6 +246,7 @@ func New(cfg *config.Config) (*App, error) {
 		WithRedisClient(redisClient)
 	agentService = agentService.WithEnvironmentService(environmentService)
 	agentService = agentService.WithGrantsNotifier(iamNotifier)
+	agentService = agentService.WithGroupAccess(groupAccess)
 	// Every agent run started without an HTTP request of its own (task
 	// assignment, automation, comment mention) and the description-write
 	// trigger go through this gate — see package triggergate. The agent
@@ -250,17 +254,16 @@ func New(cfg *config.Config) (*App, error) {
 	triggerGate := triggergate.New(agentService, authorizer, projectRepo, httpmw.AgentRepoLookups{Repo: agentRepo})
 	settingsService := settingssvc.New(settingsRepo)
 	// encryptor is reused, verbatim, for every at-rest secret in this
-	// codebase (agent LLM keys, environment secrets, and — see below —
-	// each project's own Jev API key): a nil encryptor (ENCRYPTION_KEY
-	// unset) is a valid, non-fatal state that every WithEncryptor-style
-	// caller falls back to storing/reading plaintext for.
+	// codebase. A nil encryptor (ENCRYPTION_KEY unset or invalid) is not fatal:
+	// every WithEncryptor-style caller then refuses to store a new secret, and
+	// still reads one an earlier version stored in plaintext.
 	var encryptor *secret.Encryptor
 	if cfg.Security.EncryptionKey != "" {
 		keyBytes, hexErr := secret.DecodeHexKey(cfg.Security.EncryptionKey)
 		if hexErr != nil {
-			log.Warn("agent LLM key encryption disabled: invalid ENCRYPTION_KEY", "error", hexErr)
+			log.Error("secrets cannot be stored: invalid ENCRYPTION_KEY (64 hex characters expected)", "error", hexErr)
 		} else if enc, encErr := secret.NewEncryptor(keyBytes); encErr != nil {
-			log.Warn("agent LLM key encryption disabled: encryptor init failed", "error", encErr)
+			log.Error("secrets cannot be stored: encryptor init failed", "error", encErr)
 		} else {
 			encryptor = enc
 			agentService = agentService.WithEncryptor(enc)
@@ -269,17 +272,16 @@ func New(cfg *config.Config) (*App, error) {
 			// agents.llm_api_key_secret (see migration 000042's own doc
 			// comment on that column, and environmentsvc.Service.WithEncryptor).
 			environmentService = environmentService.WithEncryptor(enc)
-			log.Info("agent LLM API key at-rest encryption enabled")
+			log.Info("at-rest secret encryption enabled")
 		}
 	} else {
-		// Not fatal — deployments using only ACP-type agents and no plugins
-		// with stored secrets have nothing to encrypt. But when this is
-		// unintentional, the effect is silent: encryptKey() falls back to
-		// storing the plaintext unchanged when no encryptor is configured, so
-		// LLM API keys, plugin secrets, and per-project Jev API keys end up
-		// in the database in plaintext with no error or signal anywhere.
-		// Surface it once at startup.
-		log.Warn("ENCRYPTION_KEY not set: agent LLM API keys, plugin secrets, and project Jev API keys will be stored in plaintext, not encrypted")
+		// Not fatal: deployments using only ACP-type agents have nothing to
+		// encrypt. Anything that would store a secret is refused.
+		log.Warn("ENCRYPTION_KEY not set: secrets (agent and project API keys, MCP and environment variable values, call_api headers and bodies, SSO client secrets) cannot be saved; set it with: openssl rand -hex 32")
+	}
+	// Before anything serves: values an earlier version stored in plaintext.
+	if err := pgRepo.EncryptStoredSecrets(context.Background(), db, encryptor, log); err != nil {
+		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
 	// IP allow-lists and TOTP second factor, checked after the password. With
 	// no enrollments, CIDRs or policy configured (the default) it is a no-op.
@@ -337,7 +339,7 @@ func New(cfg *config.Config) (*App, error) {
 	environmentConsumer := worker.NewEnvironmentCommandConsumer(redisClient, environmentService, log)
 	docService := docsvc.New(docRepo, projectRepo).WithRealtime(publisher).WithViews(viewRepo)
 	docActivityService := docsvc.NewActivityService(activityLog, docRepo).WithAgentTrigger(triggerGate, projectRepo).WithNotificationService(notificationService)
-	automationService := automationsvc.New(automationRepo, taskRepo, projectRepo, publisher)
+	automationService := automationsvc.New(automationRepo, taskRepo, projectRepo, publisher).WithEncryptor(encryptor)
 	automationConsumer := worker.NewAutomationConsumer(redisClient, automationRepo, taskRepo, taskService, activityService, publisher, log).WithNotifier(notificationService).WithUserSetRecorder(taskRepo)
 	taskAutofillConsumer := worker.NewTaskAutofillConsumer(redisClient, taskService, taskRepo, projectService, activityService, encryptor, log)
 	taskAutoAssignConsumer := worker.NewTaskAutoAssignConsumer(redisClient, taskService, projectRepo, projectService, activityService, encryptor, log)
@@ -411,7 +413,9 @@ func New(cfg *config.Config) (*App, error) {
 		if err != nil {
 			return nil, fmt.Errorf("oauth provider: %w", err)
 		}
-		apiKeyAuth = httpmw.WithOAuth(apiKeyService, oauthsvc.NewAuthenticator(oauthProvider, userRepo, cfg.Server.PublicURL).WithUseTracker(oauthStore))
+		apiKeyAuth = httpmw.WithOAuth(apiKeyService, oauthsvc.NewAuthenticator(oauthProvider, userRepo, cfg.Server.PublicURL).
+			WithAgents(agentRepo).
+			WithUseTracker(oauthStore))
 	}
 	// Dead OAuth rows (#906) are removed hourly when the server is on.
 	var oauthCleaner *worker.OAuthCleaner
@@ -523,8 +527,9 @@ func New(cfg *config.Config) (*App, error) {
 		// netguard's own package doc says it was built for but never got
 		// wired up. PLUGIN_FETCH_PRIVATE_HOSTS relaxes the IP rule for the
 		// listed hosts only, for this client only; the pin stays.
-		HTTPClient:             netguard.NewSafeHTTPClientWithPrivateHosts(30*time.Second, fetchPrivateHosts),
+		HTTPClient:             netguard.NewPluginFetchClient(30*time.Second, fetchPrivateHosts),
 		FetchPrivateHosts:      fetchPrivateHosts,
+		SMTPPorts:              cfg.Plugins.SMTPAllowedPorts,
 		Authorizer:             authorizer,
 		Cache:                  cacheStore,
 		SettingsReader:         settingsReader,
@@ -576,7 +581,7 @@ func New(cfg *config.Config) (*App, error) {
 	// creation/update (rejecting unrecognized types), automationConsumer.
 	// WithPluginRuntime dispatches plugin condition/action nodes mid-walk via
 	// the same EvaluateCondition/RunAction WASM bridge HandleRequest uses.
-	automationConsumer.WithJevProjectService(projectService, encryptor)
+	automationConsumer.WithJevProjectService(projectService, encryptor).WithEncryptor(encryptor)
 	// trigger_ai_agent starts an agent conversation without ever touching the
 	// task's assignee: task-bound, it dispatches straight to
 	// agentService.TriggerTaskAssigned; task-less (a cron/api_trigger/
@@ -627,7 +632,8 @@ func New(cfg *config.Config) (*App, error) {
 		WithGlobalPermissionReader(permissionStore).
 		WithAvatarService(attachmentService).
 		WithTaskChecker(attachmentsvc.NewTaskOwnerChecker(taskRepo)).
-		WithJevProjectService(projectService, encryptor)
+		WithJevProjectService(projectService, encryptor).
+		WithIdentityReader(agentRepo)
 	// Configuration bundles: export an Agent's configuration as a
 	// paca.config/v1 file, and preview/apply an uploaded one. The model check
 	// is the same agent-runner catalogue the agent pages list.
@@ -713,7 +719,7 @@ func New(cfg *config.Config) (*App, error) {
 		User:                handler.NewUserHandler(userService, authService).WithAvatarService(attachmentService),
 		Role:                handler.NewRoleHandler(roleService),
 		Roles:               roleRepo,
-		ProjectActivity:     handler.NewProjectActivityHandler(activityLog, attachmentService),
+		ProjectActivity:     handler.NewProjectActivityHandler(activityLog, attachmentService).WithListScoper(authorizer),
 		ProjectExport:       handler.NewProjectExportHandler(projectExportService),
 		Project: handler.NewProjectHandler(
 			projectService,
@@ -722,6 +728,8 @@ func New(cfg *config.Config) (*App, error) {
 			handler.WithProjectStatsServices(taskService, userService),
 			handler.WithProjectsScoper(authorizer),
 			handler.WithProjectWorkspaceTrend(pgRepo.NewWorkspaceTrendRepository(db)),
+			handler.WithProjectOpenTaskCounts(taskRepo),
+			handler.WithProjectShortlist(pgRepo.NewProjectShortlistRepository(db)),
 			handler.WithProjectSearch(pgRepo.NewSearchRepository(db)),
 			handler.WithProjectAvatarService(attachmentService),
 			// projectService, the cached wrapper — not projectServiceBase.
@@ -740,6 +748,9 @@ func New(cfg *config.Config) (*App, error) {
 		),
 		Initiative: handler.NewInitiativeHandler(initiativesvc.New(pgRepo.NewInitiativeRepository(db))).
 			WithListScoper(authorizer),
+		ProjectGroup: handler.NewProjectGroupHandler(
+			projectgroupsvc.New(projectGroupRepo, projectService, activityRecorder, groupAccess), authorizer),
+		GroupRoles: projectGroupRepo,
 		Task: handler.NewTaskHandler(taskService, viewService, activityService,
 			handler.WithTaskListScoper(authorizer),
 			handler.WithTaskPublisher(publisher),
@@ -806,10 +817,11 @@ func New(cfg *config.Config) (*App, error) {
 		}
 		deps.OAuthRegister = handler.NewOAuthRegisterHandler(oauthClients, redirectAllowlist)
 		deps.OAuthAuthorize = handler.NewOAuthAuthorizeHandler(oauthProvider, cfg.Server.PublicURL)
-		deps.OAuthConsent = handler.NewOAuthConsentHandler(oauthProvider, oauthClients, cfg.Server.PublicURL)
+		agentHandler.WithAgentGrantRevoker(oauthStore)
+		deps.OAuthConsent = handler.NewOAuthConsentHandler(oauthProvider, oauthClients, cfg.Server.PublicURL).WithAgents(agentService)
 		deps.OAuthToken = handler.NewOAuthTokenHandler(oauthProvider, cfg.Server.PublicURL)
 		deps.OAuthRevoke = handler.NewOAuthRevokeHandler(oauthProvider)
-		deps.OAuthConnectors = handler.NewOAuthConnectorHandler(oauthStore)
+		deps.OAuthConnectors = handler.NewOAuthConnectorHandler(oauthStore).WithAgentDisconnect(agentHandler.DisconnectACPBridge)
 	}
 
 	httpmw.SetTrustedProxyHops(cfg.Server.TrustedProxyHops)

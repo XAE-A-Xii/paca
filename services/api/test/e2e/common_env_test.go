@@ -32,6 +32,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/Paca-AI/api/internal/config"
 	"github.com/Paca-AI/api/internal/platform/authz/iam"
 	"github.com/Paca-AI/api/internal/platform/cache"
 	"github.com/Paca-AI/api/internal/platform/database"
@@ -52,6 +53,7 @@ import (
 	exportsvc "github.com/Paca-AI/api/internal/service/export"
 	filesvc "github.com/Paca-AI/api/internal/service/file"
 	mfasvc "github.com/Paca-AI/api/internal/service/mfa"
+	oauthsvc "github.com/Paca-AI/api/internal/service/oauth"
 	projectsvc "github.com/Paca-AI/api/internal/service/project"
 	projectgroupsvc "github.com/Paca-AI/api/internal/service/projectgroup"
 	rolesvc "github.com/Paca-AI/api/internal/service/role"
@@ -87,6 +89,7 @@ func (noopMemberCacheInvalidator) InvalidateMembersCache(context.Context, uuid.U
 
 const (
 	e2eJWTSecret         = "e2e-test-secret-value-that-is-at-least-32-chars"
+	e2eOAuthPublicURL    = "https://paca.example.com"
 	e2eAccessTTL         = 15 * time.Minute
 	e2eRefreshTTL        = 48 * time.Hour
 	e2eRefreshSessionTTL = 24 * time.Hour
@@ -316,9 +319,22 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		userRepo, userService, authService, log).WithEncryptor(encryptor).WithIPCheck(mfaService).WithPasswordPolicy(mfaService)
 	mfaService.WithSSOProviders(ssoService)
 	ssoHandler := handler.NewSSOHandler(ssoService, authHandler, "")
+	// The OAuth server for remote MCP, wired as in bootstrap/app.go. Its
+	// public URL is fixed: the issuer need not be the test server's address.
+	oauthStore := pgRepo.NewOAuthStore(db, []string{oauthsvc.Resource(e2eOAuthPublicURL)})
+	oauthProvider, err := oauthsvc.NewProvider(e2eOAuthPublicURL, config.OAuthConfig{
+		HMACSecret: []byte(e2eJWTSecret + strings.Repeat("o", 32)), AccessTokenTTL: time.Hour, RefreshTokenTTL: 24 * time.Hour,
+	}, oauthStore)
+	if err != nil {
+		t.Fatalf("oauth provider: %v", err)
+	}
+	oauthClients := pgRepo.NewOAuthClientRepository(db)
 	engine := router.New(router.Deps{
 		TokenManager:        tm,
-		APIKeyAuth:          apiKeyService,
+		APIKeyAuth:          httpmw.WithOAuth(apiKeyService, oauthsvc.NewAuthenticator(oauthProvider, userRepo, e2eOAuthPublicURL)),
+		OAuthRegister:       handler.NewOAuthRegisterHandler(oauthClients, func(context.Context) []string { return nil }),
+		OAuthConsent:        handler.NewOAuthConsentHandler(oauthProvider, oauthClients, e2eOAuthPublicURL),
+		OAuthToken:          handler.NewOAuthTokenHandler(oauthProvider, e2eOAuthPublicURL),
 		IAM:                 authorizer,
 		AgentEnvironments:   httpmw.AgentRepoLookups{Repo: agentRepo},
 		AgentScopes:         httpmw.AgentRepoLookups{Repo: agentRepo},

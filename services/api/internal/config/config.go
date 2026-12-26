@@ -275,6 +275,10 @@ type PluginsConfig struct {
 	// endpoints also live in this range.
 	FetchAllowCGNAT bool
 
+	// SMTPAllowedPorts are the ports paca.send_email may dial
+	// (PLUGIN_SMTP_ALLOWED_PORTS). Empty means the standard mail ports.
+	SMTPAllowedPorts []int
+
 	// Limits holds resource limits enforced on plugin WASM execution.
 	Limits PluginLimitsConfig
 }

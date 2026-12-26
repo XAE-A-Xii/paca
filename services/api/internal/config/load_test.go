@@ -630,3 +630,31 @@ func TestLoad_CORSOrigins(t *testing.T) {
 		t.Fatalf("CORSAllowedOrigins = %q, want none by default", cfg.Server.CORSAllowedOrigins)
 	}
 }
+
+func TestLoad_PluginSMTPAllowedPorts(t *testing.T) {
+	setLoadDefaults(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(cfg.Plugins.SMTPAllowedPorts) != 0 {
+		t.Fatalf("expected no configured ports by default, got %v", cfg.Plugins.SMTPAllowedPorts)
+	}
+
+	t.Setenv("PLUGIN_SMTP_ALLOWED_PORTS", "587, 1025")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := cfg.Plugins.SMTPAllowedPorts; len(got) != 2 || got[0] != 587 || got[1] != 1025 {
+		t.Fatalf("unexpected ports: %v", got)
+	}
+
+	for _, bad := range []string{"0", "65536", "smtp"} {
+		t.Setenv("PLUGIN_SMTP_ALLOWED_PORTS", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+}

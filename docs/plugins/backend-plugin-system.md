@@ -481,6 +481,10 @@ Redirects must meet the same conditions. Hostnames are compared in the IDNA (pun
 
 > **Security:** listing a host lets the plugins that name it reach that internal service, and the API sends them its responses. List only hosts those plugins are meant to talk to, keep the list short, and treat a change to it like a firewall change. The list also trusts whoever controls the DNS records of those names: they can point a listed name at any other private address, so use names from DNS you control. `PLUGIN_FETCH_ALLOW_CGNAT=true` only opens `100.64.0.0/10` for hosts already in `PLUGIN_FETCH_PRIVATE_HOSTS`, and stays off by default because some cloud metadata endpoints live in that range.
 
+## Outbound Mail
+
+`paca.send_email` opens an SMTP connection to the host and port in the plugin's request, for plugins that declare the `email.send` permission. Loopback, link-local and private addresses are blocked, and the port must be 25, 465, 587 or 2525. An operator can replace that list with `PLUGIN_SMTP_ALLOWED_PORTS` (comma-separated) on the API service. The host is not restricted: a plugin with this permission can send to any public mail server.
+
 ## Security Considerations
 
 - **Route responses are never active content.** They share the app's origin, so the host adds `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` to every response, serves JavaScript content types as `text/plain`, and drops a plugin's own CSP, `Service-Worker-Allowed` and `Clear-Site-Data` headers. JSON and file downloads work as before; an HTML response renders without scripts, styles or images. Ship UI in the frontend bundle instead.

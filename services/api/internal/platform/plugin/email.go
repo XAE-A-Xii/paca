@@ -33,6 +33,25 @@ import (
 // stall a plugin call indefinitely.
 const smtpDialTimeout = 15 * time.Second
 
+// defaultSMTPPorts are the ports send_email may dial unless the operator names
+// others: relay (25), implicit TLS (465), submission (587) and the common
+// alternative submission port (2525).
+var defaultSMTPPorts = []int{25, 465, 587, 2525}
+
+// checkSMTPPort refuses a port that is not a mail port. The plugin names the
+// destination, so without this send_email is a TCP/TLS connector to any
+// service on any public host.
+func (r *Runtime) checkSMTPPort(port int) error {
+	allowed := r.services.SMTPPorts
+	if len(allowed) == 0 {
+		allowed = defaultSMTPPorts
+	}
+	if slices.Contains(allowed, port) {
+		return nil
+	}
+	return fmt.Errorf("port %d is not an allowed SMTP port %v; the operator can change the list with PLUGIN_SMTP_ALLOWED_PORTS", port, allowed)
+}
+
 // smtpSendRequest is the JSON payload a plugin sends to paca.send_email.
 type smtpSendRequest struct {
 	Host     string `json:"host"`
@@ -95,7 +114,8 @@ func (req smtpSendRequest) validate() error {
 // raw TCP/TLS socket, which WASI does not expose to guests, so the host
 // dials it directly, unsandboxed, on the plugin's behalf. The host/port come
 // from the plugin's request JSON, so they are untrusted: the dial goes
-// through netguard (private/loopback/link-local/metadata IPs are refused),
+// through netguard (private/loopback/link-local/metadata IPs are refused) and
+// is limited to mail ports (checkSMTPPort),
 // and the capability is additionally restricted to plugins that explicitly
 // declare the "email.send" permission in their manifest.
 func (r *Runtime) registerEmailFunction(b wazero.HostModuleBuilder, p plugindom.Plugin) {
@@ -133,6 +153,10 @@ func (r *Runtime) registerEmailFunction(b wazero.HostModuleBuilder, p plugindom.
 				return
 			}
 			if err := req.validate(); err != nil {
+				bad("send_email: " + err.Error())
+				return
+			}
+			if err := r.checkSMTPPort(req.Port); err != nil {
 				bad("send_email: " + err.Error())
 				return
 			}

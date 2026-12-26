@@ -306,6 +306,9 @@ api:
     # (100.64.0.0/10, e.g. Tailscale). Off by default because some cloud
     # metadata endpoints also live in this range.
     fetchAllowCGNAT: false
+    # Comma-separated ports plugins may send mail to (paca.send_email).
+    # Empty means 25,465,587,2525; a value replaces that list.
+    smtpAllowedPorts: ""
     # Comma-separated plugin names approved in advance to read ENCRYPTION_KEY.
     # Empty by default: an administrator approves each plugin when installing it.
     encryptionKeyAllowlist: ""

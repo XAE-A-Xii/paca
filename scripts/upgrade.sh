@@ -430,6 +430,13 @@ if [[ "$PROCEED" != "yes" ]]; then
     exit 0
 fi
 
+# .env holds every secret: it and its backups are readable by the owner only.
+# Done before the backups below, which copy its mode.
+for _f in .env .env.bak.*; do
+    [[ -f "$_f" ]] || continue
+    chmod go-rwx "$_f" || warn "Could not restrict $_f, which holds secrets. Run: chmod go-rwx $_f"
+done
+
 # ── Storage backend migration ──────────────────────────────────────────────────
 # MinIO pulled its own images from Docker Hub and archived its open-source
 # repo (see docs/deployment/README.md) — this release's docker-compose.yml

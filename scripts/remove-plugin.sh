@@ -74,6 +74,13 @@ EOF
     exit 0
 }
 
+# The same pattern the API applies to plugin names. The ID names directories in
+# the plugin store, so it must never contain a path.
+valid_plugin_id() {
+    local LC_ALL=C pattern='^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$'
+    [[ "$1" =~ $pattern ]]
+}
+
 # Parse arguments
 UNREGISTER_ONLY=false
 REMOVE_ARTIFACTS_ONLY=false
@@ -119,6 +126,11 @@ done
 if [[ -z "$PLUGIN_ID" ]]; then
     print_error "Plugin ID is required"
     show_usage
+fi
+
+if ! valid_plugin_id "$PLUGIN_ID"; then
+    print_error "Invalid plugin ID: use dot-separated segments of letters, digits, '_' and '-'"
+    exit 1
 fi
 
 # Validate options are not mutually exclusive

@@ -559,19 +559,21 @@ idle (well under 1MB RSS, 0% CPU observed) between runs and can't compete for
 host resources during the brief dump window either. Raise the memory limit in
 `docker-compose.yml` directly if you have an unusually large database.
 
-Dumps are written by the container's root user, so deleting or moving them
-directly on the host may require `sudo`.
+Dumps are written by the container's root user with mode `600`, because each one
+holds the whole database. Reading, copying or deleting them on the host takes
+`sudo`; a job that ships them off the host has to run as root. The container
+also narrows dumps left by earlier releases when it starts.
 
 **Restore** (bundled PostgreSQL container):
 
 ```bash
-gunzip -c backups/paca-<timestamp>.sql.gz | docker compose exec -T postgres psql -U ${POSTGRES_USER:-paca} -d ${POSTGRES_DB:-paca}
+sudo gunzip -c backups/paca-<timestamp>.sql.gz | docker compose exec -T postgres psql -U ${POSTGRES_USER:-paca} -d ${POSTGRES_DB:-paca}
 ```
 
 **Restore** (external PostgreSQL, using `DATABASE_URL`):
 
 ```bash
-gunzip -c backups/paca-<timestamp>.sql.gz | psql "$DATABASE_URL"
+sudo gunzip -c backups/paca-<timestamp>.sql.gz | psql "$DATABASE_URL"
 ```
 
 Disable automated backups (e.g. if a managed database already handles this):
@@ -670,7 +672,7 @@ docker compose -f deploy/docker-compose.dev.yml logs -f db-backup
 Restore a dump into the local dev database:
 
 ```bash
-gunzip -c deploy/backups/paca-<timestamp>.sql.gz | docker compose -f deploy/docker-compose.dev.yml exec -T postgres psql -U paca -d paca
+sudo gunzip -c deploy/backups/paca-<timestamp>.sql.gz | docker compose -f deploy/docker-compose.dev.yml exec -T postgres psql -U paca -d paca
 ```
 
 Stop the development stack:

@@ -517,10 +517,11 @@ class RemoteMcpScriptTests(unittest.TestCase):
                 comments = [l for l in self.env_file.read_text().splitlines() if l.startswith("#") and "Remote MCP" not in l]
                 self.upgrade(PACA_REMOTE_MCP="yes")
                 self.assert_mcp_on()
-                self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), mode)
+                # upgrade.sh takes group and other access away from .env.
+                self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), 0o600)
                 self.upgrade(PACA_REMOTE_MCP="no")
                 self.assert_mcp_off()
-                self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), mode)
+                self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), 0o600)
                 kept = [l for l in self.env_file.read_text().splitlines() if l.startswith("#") and "Remote MCP" not in l]
                 self.assertEqual(kept, comments)
 

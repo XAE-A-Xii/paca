@@ -889,3 +889,19 @@ jobs:
           fetch-depth: 1
       - name: Check the image pin, enable, disable (--scale), reruns and refusals
         run: python3 scripts/tests/test_remote_mcp_scripts.py
+
+  script-safety:
+    name: Plugin paths, skill downloads and secret file modes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Check the plugin scripts stay inside the plugin store
+        run: python3 scripts/tests/test_plugin_script_paths.py
+      - name: Check what the skills installer writes and fetches
+        run: python3 scripts/tests/test_skills_installer_fetch.py
+      - name: Check .env, its backups and database dumps are private
+        run: python3 scripts/tests/test_secret_file_modes.py

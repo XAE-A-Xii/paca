@@ -27,9 +27,10 @@ type fakeHandler struct {
 	interrupts []string
 	pauses     []bool
 	answers    []map[string]any
+	waiting    []string
 }
 
-func (h *fakeHandler) Waiting() []string { return []string{"conv-w"} }
+func (h *fakeHandler) Waiting() []string { return h.waiting }
 
 func (h *fakeHandler) AnswerPermission(msg map[string]any) {
 	h.mu.Lock()
@@ -381,19 +382,18 @@ func TestHelloSaysTheBridgeCanAskForPermission(t *testing.T) {
 	}
 }
 
+// Right after connecting, so that a stop the bridge missed arrives at once.
 func TestPingNamesTheConversationsThatWait(t *testing.T) {
 	ts := newTestServer(t)
 	client := New(ts.srv.URL, "agent-1", Token("tok"), "/workspace", testLogger(),
-		func(SendFunc) Handler { return &fakeHandler{} })
-	ctx, cancel := context.WithCancel(context.Background())
+		func(SendFunc) Handler { return &fakeHandler{waiting: []string{"conv-w"}} })
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, ts.srv.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = client.ping(ctx, conn) }()
+	go func() { _ = client.RunForever(ctx) }()
+	conn := ts.accept(t)
+	handshake(t, conn)
 	var ping map[string]any
-	if err := wsjson.Read(ctx, ts.accept(t), &ping); err != nil {
+	if err := wsjson.Read(ctx, conn, &ping); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := ping["waiting"].([]any); ping["type"] != "ping" || len(got) != 1 || got[0] != "conv-w" {

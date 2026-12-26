@@ -232,6 +232,31 @@ func TestAgentThatDiesWhileAskingClosesItsRequest(t *testing.T) {
 	}
 }
 
+// An agent may ask while its session is still being set up.
+func TestStoppingTheTurnCancelsARequestFromTheHandshake(t *testing.T) {
+	r, sent := newTestRunner(t)
+	state := &conversationState{
+		key: "conv-1", chunks: newChunkBuffer(), turnRunning: true, currentConversationID: "conv-1",
+		turnDone: make(chan struct{}), turnInterruptCh: make(chan struct{}),
+	}
+	r.conversations["conv-1"], r.convIndex["conv-1"] = state, "conv-1"
+	answer := make(chan string, 1)
+	go func() {
+		answer <- r.requestPermission(state, acpclient.PermissionRequest{Options: []acpclient.PermissionOption{{OptionID: "yes"}}})
+	}()
+	awaitEvent(t, sent, "permission_request")
+
+	r.Interrupt("conv-1", false)
+	select {
+	case got := <-answer:
+		if got != "" || len(r.Waiting()) != 0 {
+			t.Errorf("answer = %q, still waiting: %v; want it cancelled", got, r.Waiting())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request was never closed")
+	}
+}
+
 func TestPermissionRequestOutsideATurnIsCancelled(t *testing.T) {
 	r, sent := newTestRunner(t)
 	state := &conversationState{chunks: newChunkBuffer()}

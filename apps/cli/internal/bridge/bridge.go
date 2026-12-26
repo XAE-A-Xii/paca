@@ -235,6 +235,13 @@ func (c *Client) connectOnce(ctx context.Context) error {
 	c.conn.Store(conn)
 	defer c.conn.Store(nil)
 	c.log.Info("bridge: connected — serving ACP conversations", "workspace", c.workspace)
+	// Not only at the next heartbeat: a turn that was stopped while the bridge
+	// was away keeps its session busy until the server repeats the stop.
+	if len(c.handler.Waiting()) > 0 {
+		if err := c.ping(ctx, conn); err != nil {
+			return fmt.Errorf("sending ping: %w", err)
+		}
+	}
 
 	heartbeatCtx, cancelHeartbeat := context.WithCancel(ctx)
 	defer cancelHeartbeat()

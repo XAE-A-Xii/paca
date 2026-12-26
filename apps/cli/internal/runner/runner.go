@@ -479,6 +479,11 @@ func (r *Runner) Interrupt(conversationID string, pause bool) {
 		// Still spawning/initializing — nothing at the ACP level to
 		// cancel yet; aborting the turn's own context is enough to unwind
 		// the in-flight spawn/initialize/session/new sequence promptly.
+		state.mu.Lock()
+		if state.turnDone == done {
+			r.cancelPermissionsLocked(state) // asked during the handshake
+		}
+		state.mu.Unlock()
 		if cancel != nil {
 			cancel()
 		}

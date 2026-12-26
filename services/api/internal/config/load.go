@@ -211,6 +211,15 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("config: PLUGIN_FETCH_ALLOW_CGNAT: %w", err)
 	}
 
+	var pluginSMTPPorts []int
+	for _, raw := range parseCommaList(env("PLUGIN_SMTP_ALLOWED_PORTS", "")) {
+		port, err := strconv.Atoi(raw)
+		if err != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("config: PLUGIN_SMTP_ALLOWED_PORTS: invalid port %q", raw)
+		}
+		pluginSMTPPorts = append(pluginSMTPPorts, port)
+	}
+
 	// Required even though it authenticates only a handful of internal
 	// ai-agent routes: ai-agent's own INTERNAL_API_KEY is a required,
 	// non-empty pydantic field (see services/ai-agent/src/config.py), so an
@@ -320,6 +329,7 @@ func Load() (*Config, error) {
 			FetchPrivateHosts:     parseCommaList(env("PLUGIN_FETCH_PRIVATE_HOSTS", "")),
 			EncryptionKeyPlugins:  parseCommaList(env("PLUGINS_ENCRYPTION_KEY_ALLOWLIST", "")),
 			FetchAllowCGNAT:       pluginFetchAllowCGNAT,
+			SMTPAllowedPorts:      pluginSMTPPorts,
 			Limits: PluginLimitsConfig{
 				MaxCallDuration:     pluginMaxCallDuration,
 				MaxMemoryPages:      pluginMaxMemoryPages,

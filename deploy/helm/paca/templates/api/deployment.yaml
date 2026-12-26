@@ -167,6 +167,8 @@ spec:
               value: {{ .Values.api.plugins.fetchAllowCGNAT | quote }}
             - name: PLUGINS_ENCRYPTION_KEY_ALLOWLIST
               value: {{ .Values.api.plugins.encryptionKeyAllowlist | quote }}
+            - name: PLUGIN_SMTP_ALLOWED_PORTS
+              value: {{ .Values.api.plugins.smtpAllowedPorts | quote }}
             - name: JEV_PRIVATE_HOSTS
               value: {{ .Values.api.jev.privateHosts | quote }}
             {{- if .Values.agentRunner.enabled }}

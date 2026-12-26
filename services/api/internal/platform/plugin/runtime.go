@@ -121,6 +121,9 @@ type HostServices struct {
 	// function. May be nil, in which case password_set_token_issue always
 	// returns an error.
 	PasswordSetTokenIssuer PasswordSetTokenIssuer
+	// SMTPPorts are the ports paca.send_email may dial. Empty means
+	// defaultSMTPPorts.
+	SMTPPorts []int
 }
 
 // SettingsReader resolves the workspace's current public branding for the

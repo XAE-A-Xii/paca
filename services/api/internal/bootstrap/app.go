@@ -529,6 +529,7 @@ func New(cfg *config.Config) (*App, error) {
 		// listed hosts only, for this client only; the pin stays.
 		HTTPClient:             netguard.NewSafeHTTPClientWithPrivateHosts(30*time.Second, fetchPrivateHosts),
 		FetchPrivateHosts:      fetchPrivateHosts,
+		SMTPPorts:              cfg.Plugins.SMTPAllowedPorts,
 		Authorizer:             authorizer,
 		Cache:                  cacheStore,
 		SettingsReader:         settingsReader,

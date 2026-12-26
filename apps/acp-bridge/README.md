@@ -35,6 +35,9 @@ binary for your platform):
 curl -fsSL https://github.com/Paca-AI/paca/releases/latest/download/install-acp-bridge.sh | bash
 ```
 
+The installer checks the archive against the release's signed `SHA256SUMS`; see
+[Verifying release downloads](../../docs/deployment/README.md#verifying-release-downloads).
+
 Then run it from your project's directory:
 
 ```sh

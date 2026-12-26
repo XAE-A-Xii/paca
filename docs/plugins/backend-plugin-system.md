@@ -456,7 +456,7 @@ With Helm, step 2 needs the plugins volume still mounted, so run it before setti
 
 ## Outbound Requests
 
-`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host. Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
+`paca.fetch` checks the request URL against `backend.allowedOutboundDomains`. Matching is exact and case-insensitive; the literal entry `"*"` allows any host, once an administrator approves it (see [Permissions](marketplace.md#permissions), which also covers `requestedSensitiveFields`, `email.send` and `users.password_set_token.issue`). Whatever the manifest says, the URL must be `https` and the host must not resolve to a private or internal address. The address check runs before the request, and again at dial time on the address actually connected to, so a DNS answer that changes in between (rebinding) is still refused.
 
 Redirects are held to the same rules: every hop must be an `https` URL whose host the manifest allows, or the request fails. Declare each host an API redirects between. The one exception is log downloads that an API serves from separate storage through a signed URL: a `GET` or `HEAD` answered by `api.github.com` with a redirect to `productionresultssa*.blob.core.windows.net`, or by `api.bitbucket.org` with a redirect to `*.amazonaws.com` S3, is followed with only the `Accept` and `Range` headers.
 

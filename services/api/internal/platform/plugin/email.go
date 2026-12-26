@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,8 +117,8 @@ func (r *Runtime) registerEmailFunction(b wazero.HostModuleBuilder, p plugindom.
 			// bad is a failure of the request itself, which retrying cannot fix.
 			bad := func(msg string) { writeErr(&permanentSendError{msg: msg}) }
 
-			if !hasPermission(p.Manifest.Permissions, "email.send") {
-				bad("send_email: plugin manifest does not declare the email.send permission")
+			if !hasApprovedPermission(p, plugindom.PermissionSendEmail) {
+				bad("send_email: the email.send permission is not declared in the plugin manifest or not approved by an administrator")
 				return
 			}
 
@@ -148,6 +149,12 @@ func (r *Runtime) registerEmailFunction(b wazero.HostModuleBuilder, p plugindom.
 }
 
 // hasPermission reports whether want is present in perms.
+// hasApprovedPermission reports whether p's manifest declares a privileged
+// permission and an administrator approved it.
+func hasApprovedPermission(p plugindom.Plugin, want string) bool {
+	return hasPermission(p.Manifest.Permissions, want) && slices.Contains(p.GrantedConfigKeys, want)
+}
+
 func hasPermission(perms []string, want string) bool {
 	for _, p := range perms {
 		if p == want {

@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "액세스 요청: {{keys}}",
-				"pending": "{{keys}}을(를) 읽으려면 승인이 필요합니다",
+				"pending": "다음 항목에 승인이 필요합니다: {{keys}}",
 				"approve": "승인",
-				"dialogTitle": "민감한 데이터에 대한 액세스를 허용할까요?",
-				"dialogDescription": "{{plugin}}이(가) {{keys}} 읽기를 요청합니다. 이 키는 다른 플러그인의 토큰을 포함해 Paca가 저장한 비밀 정보를 복호화합니다. 플러그인 작성자를 신뢰하는 경우에만 허용하세요.",
+				"dialogTitle": "이 권한을 허용하시겠습니까?",
+				"dialogDescription": "{{plugin}}에서 다음을 요청합니다. 플러그인 작성자를 신뢰하는 경우에만 허용하세요.",
 				"confirm": "허용",
-				"cancel": "취소"
+				"cancel": "취소",
+				"capabilities": {
+					"encryptionKey": "Paca에 저장된 비밀 정보를 복호화하는 키(ENCRYPTION_KEY)",
+					"sensitiveField": "{{field}}의 비밀 데이터",
+					"anyHost": "인터넷의 모든 호스트로 데이터 전송",
+					"sendEmail": "원하는 메일 서버를 통한 이메일 전송",
+					"passwordSetToken": "사용자 비밀번호를 설정하는 토큰 생성"
+				}
 			}
 		}
 	},

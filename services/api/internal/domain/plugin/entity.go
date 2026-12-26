@@ -27,8 +27,8 @@ type Plugin struct {
 	Enabled     bool
 	InstalledAt time.Time
 	UpdatedAt   time.Time
-	// GrantedConfigKeys are the restricted config keys an administrator has
-	// approved for this plugin (see PluginManifest.RestrictedConfigKeys).
+	// GrantedConfigKeys are the privileged capabilities an administrator has
+	// approved for this plugin (see PluginManifest.RestrictedCapabilities).
 	GrantedConfigKeys []string
 }
 
@@ -144,6 +144,10 @@ func pluginKeyNamespace(pluginID string) string {
 	return strings.ReplaceAll(last, "-", "_")
 }
 
+// sensitiveFieldPattern is the shape of a requestedSensitiveFields entry. An
+// administrator reads and approves these, so nothing else is accepted.
+var sensitiveFieldPattern = regexp.MustCompile(`^([A-Za-z0-9._-]+:)?[A-Za-z0-9_]+\.[A-Za-z0-9_]+$`)
+
 // Validate checks manifest invariants that can't be expressed in the JSON
 // schema alone. In particular, it enforces that every declared custom
 // permission key is namespaced under the plugin's own ID, so a plugin cannot
@@ -153,6 +157,13 @@ func (m PluginManifest) Validate() error {
 	if m.MinCoreVersion != "" {
 		if _, err := ParseSemver(m.MinCoreVersion); err != nil {
 			return fmt.Errorf("minCoreVersion: %w", err)
+		}
+	}
+	if m.Backend != nil {
+		for _, field := range m.Backend.RequestedSensitiveFields {
+			if !sensitiveFieldPattern.MatchString(field) {
+				return fmt.Errorf("requestedSensitiveFields: %q must be \"table.column\" or \"pluginID:table.column\"", field)
+			}
 		}
 	}
 	namespace := pluginKeyNamespace(m.ID)

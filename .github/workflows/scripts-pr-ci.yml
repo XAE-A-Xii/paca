@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# The upgrade smoke tests run this checkout's scripts against whatever release
+# is latest, which may predate SHA256SUMS. test_release_checksums.py covers the
+# verification itself.
+env:
+  PACA_SKIP_CHECKSUMS: "1"
+
 concurrency:
   group: scripts-pr-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -24,6 +30,8 @@ jobs:
           fetch-depth: 1
       - name: Check connection preservation and service scaling
         run: python3 scripts/tests/test_external_valkey.py
+      - name: Check the installers verify release checksums
+        run: env -u PACA_SKIP_CHECKSUMS python3 scripts/tests/test_release_checksums.py
 
   helm-chart:
     name: Sandbox NetworkPolicy keeps DinD closed
@@ -72,7 +80,7 @@ jobs:
           fetch-depth: 1
 
       - name: Run shellcheck
-        run: shellcheck --shell=bash scripts/install.sh scripts/upgrade.sh scripts/install-paca-skills.sh scripts/migrate-storage.sh
+        run: shellcheck --shell=bash scripts/install.sh scripts/upgrade.sh scripts/install-paca-skills.sh scripts/migrate-storage.sh scripts/install-acp-bridge.sh
 
   # ---------------------------------------------------------------------------
   # 2. install.sh smoke test — runs the real script fully non-interactively

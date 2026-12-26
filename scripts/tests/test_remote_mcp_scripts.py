@@ -58,7 +58,14 @@ while (($#)); do
     *) shift ;;
   esac
 done
+digest() { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; }
 case "$url" in
+  */SHA256SUMS)
+    {
+      printf '%s  docker-compose.yml\n' "$(digest "$COMPOSE_SRC" | cut -d' ' -f1)"
+      printf '%s  Caddyfile\n' "$(digest "$PACA_SOURCE/deploy/caddy/Caddyfile" | cut -d' ' -f1)"
+    } > "$dest"
+    ;;
   */docker-compose.yml) cp "$COMPOSE_SRC" "$dest" ;;
   */Caddyfile) cp "$PACA_SOURCE/deploy/caddy/Caddyfile" "$dest" ;;
   *) echo "unexpected download" >&2; exit 1 ;;

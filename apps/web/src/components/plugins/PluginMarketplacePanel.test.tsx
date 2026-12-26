@@ -263,7 +263,9 @@ describe("PluginMarketplacePanel", () => {
 			renderPanel();
 
 			expect(
-				await screen.findByText("Requests access to: ENCRYPTION_KEY"),
+				await screen.findByText(
+					"Requests access to: the key that decrypts the secrets Paca stores (ENCRYPTION_KEY)",
+				),
 			).toBeInTheDocument();
 			await userEvent.click(screen.getByRole("button", { name: /install/i }));
 			expect(mockInstallMarketplacePlugin).not.toHaveBeenCalled();
@@ -314,6 +316,49 @@ describe("PluginMarketplacePanel", () => {
 			expect(mockInstallMarketplacePlugin.mock.calls[1][0]).toMatchObject({
 				approved_config_keys: ["ENCRYPTION_KEY"],
 			});
+		});
+
+		it("says what each permission allows and keeps earlier approvals", async () => {
+			mockListMarketplacePlugins.mockResolvedValue([asks]);
+			mockInstallMarketplacePlugin.mockRejectedValueOnce({
+				response: {
+					data: {
+						error_code: "PLUGIN_PERMISSION_APPROVAL_REQUIRED",
+						error_details: {
+							config_keys:
+								"sensitive_field:users.password_hash,outbound:*,email.send,users.password_set_token.issue",
+						},
+					},
+				},
+			});
+			mockInstallMarketplacePlugin.mockResolvedValue({});
+			renderPanel();
+
+			await screen.findByText("Plugin SDK Hello World");
+			await userEvent.click(screen.getByRole("button", { name: /install/i }));
+			await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+			expect(
+				(await screen.findAllByRole("listitem")).map((li) => li.textContent),
+			).toEqual([
+				"the secret data in users.password_hash",
+				"sending data to any host on the internet",
+				"sending email through any mail server it chooses",
+				"creating tokens that set a user's password",
+			]);
+			await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+			await waitFor(() => {
+				expect(mockInstallMarketplacePlugin).toHaveBeenCalledTimes(2);
+			});
+			expect(
+				mockInstallMarketplacePlugin.mock.calls[1][0].approved_config_keys,
+			).toEqual([
+				"ENCRYPTION_KEY",
+				"sensitive_field:users.password_hash",
+				"outbound:*",
+				"email.send",
+				"users.password_set_token.issue",
+			]);
 		});
 
 		it("approves an installed plugin the catalog does not list", async () => {

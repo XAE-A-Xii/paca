@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "アクセスを要求: {{keys}}",
-				"pending": "{{keys}} の読み取りには承認が必要です",
+				"pending": "次の項目には承認が必要です: {{keys}}",
 				"approve": "承認",
-				"dialogTitle": "機密データへのアクセスを許可しますか？",
-				"dialogDescription": "{{plugin}} が {{keys}} の読み取りを求めています。このキーは、他のプラグインのトークンを含め、Paca が保存するシークレットを復号できます。プラグインの作者を信頼できる場合のみ許可してください。",
+				"dialogTitle": "これらの権限を許可しますか？",
+				"dialogDescription": "{{plugin}} は次の権限を要求しています。プラグインの作者を信頼できる場合のみ許可してください。",
 				"confirm": "許可",
-				"cancel": "キャンセル"
+				"cancel": "キャンセル",
+				"capabilities": {
+					"encryptionKey": "Paca が保存する機密情報を復号する鍵 (ENCRYPTION_KEY)",
+					"sensitiveField": "{{field}} の機密データ",
+					"anyHost": "インターネット上の任意のホストへのデータ送信",
+					"sendEmail": "任意のメールサーバーを経由したメール送信",
+					"passwordSetToken": "ユーザーのパスワードを設定するトークンの発行"
+				}
 			}
 		}
 	},

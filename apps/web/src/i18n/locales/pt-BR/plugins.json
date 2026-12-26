@@ -36,12 +36,19 @@
 			},
 			"permissions": {
 				"requests": "Solicita acesso a: {{keys}}",
-				"pending": "Precisa da sua aprovação para ler: {{keys}}",
+				"pending": "Precisa da sua aprovação para: {{keys}}",
 				"approve": "Aprovar",
-				"dialogTitle": "Permitir acesso a dados sensíveis?",
-				"dialogDescription": "{{plugin}} pede para ler {{keys}}. Essa chave descriptografa os segredos armazenados pelo Paca, incluindo tokens de outros plugins. Permita apenas se você confia no autor do plugin.",
+				"dialogTitle": "Permitir estas permissões?",
+				"dialogDescription": "{{plugin}} solicita o seguinte. Permita somente se você confiar no autor do plugin.",
 				"confirm": "Permitir",
-				"cancel": "Cancelar"
+				"cancel": "Cancelar",
+				"capabilities": {
+					"encryptionKey": "a chave que descriptografa os segredos armazenados pelo Paca (ENCRYPTION_KEY)",
+					"sensitiveField": "os dados secretos de {{field}}",
+					"anyHost": "enviar dados a qualquer host na internet",
+					"sendEmail": "enviar e-mails por qualquer servidor de e-mail que escolher",
+					"passwordSetToken": "criar tokens que definem a senha de um usuário"
+				}
 			}
 		}
 	},

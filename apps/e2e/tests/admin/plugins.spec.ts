@@ -18,6 +18,7 @@ import {
 	test,
 } from "@playwright/test";
 import {
+	API_URL,
 	authRequest,
 	BASE_URL,
 	cleanupGlobalRolesByPrefix,
@@ -356,7 +357,9 @@ test.describe("Encryption key approval", () => {
 		await openPluginsPage(page);
 		const card = pluginCard(page, "Time Logging");
 		await expect(
-			card.getByText("Requests access to: ENCRYPTION_KEY"),
+			card.getByText(
+				"Requests access to: the key that decrypts the secrets Paca stores (ENCRYPTION_KEY)",
+			),
 		).toBeVisible();
 		await card.getByRole("button", { name: "Install" }).click();
 		await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -379,6 +382,107 @@ test.describe("Encryption key approval", () => {
 		expect(sent[0]).toMatchObject({
 			approved_config_keys: ["ENCRYPTION_KEY"],
 		});
+	});
+});
+
+// ===========================================================================
+// Rule: Privileged permissions are spelled out before they are approved
+// (GHSA-q6g7-6rw4-r4ff MED-04)
+// ===========================================================================
+
+test.describe("Privileged permission approval", () => {
+	const PLUGIN = {
+		id: "com.example.e2e-greedy",
+		version: "1.0.0",
+		displayName: "Greedy",
+		permissions: ["email.send", "users.password_set_token.issue"],
+		backend: {
+			requestedSensitiveFields: ["users.password_hash"],
+			allowedOutboundDomains: ["*"],
+		},
+	};
+	const ALL = [
+		"sensitive_field:users.password_hash",
+		"outbound:*",
+		"email.send",
+		"users.password_set_token.issue",
+	];
+
+	async function remove(request: APIRequestContext) {
+		const listed = await request.get(`${API_URL}/plugins`);
+		const plugins = (await listed.json()).data.plugins as Array<{
+			id: string;
+			name: string;
+		}>;
+		for (const p of plugins.filter((p) => p.name === PLUGIN.id)) {
+			await request.delete(`${API_URL}/admin/plugins/${p.id}`);
+		}
+	}
+
+	test.beforeEach(async ({ request }) => {
+		await authRequest(request);
+		await remove(request);
+	});
+	test.afterEach(async ({ request }) => {
+		await authRequest(request);
+		await remove(request);
+	});
+
+	test("The server refuses to install it until every permission is approved", async ({
+		request,
+	}) => {
+		const data = {
+			name: PLUGIN.id,
+			version: PLUGIN.version,
+			manifest: PLUGIN,
+			enabled: false,
+		};
+		const refused = await request.post(`${API_URL}/admin/plugins`, {
+			data: { ...data, approved_config_keys: ALL.slice(1) },
+		});
+		expect(refused.status()).toBe(409);
+		expect((await refused.json()).error_details.config_keys).toBe(
+			"sensitive_field:users.password_hash",
+		);
+
+		const approved = await request.post(`${API_URL}/admin/plugins`, {
+			data: { ...data, approved_config_keys: ALL },
+		});
+		expect(approved.status(), await approved.text()).toBe(201);
+	});
+
+	test("The dialog lists what each permission allows", async ({ page }) => {
+		const sent: unknown[] = [];
+		await page.route(
+			/\/api\/v1\/admin\/plugins\/marketplace\/install$/,
+			(route) => {
+				sent.push(route.request().postDataJSON());
+				return route.fulfill({
+					status: 201,
+					contentType: "application/json",
+					body: JSON.stringify({ success: true, data: {} }),
+				});
+			},
+		);
+		await stubPlugins(page, {
+			marketplace: [{ ...TIME_LOGGING, requested_config_keys: ALL }],
+		});
+		await openPluginsPage(page);
+		await pluginCard(page, "Time Logging")
+			.getByRole("button", { name: "Install" })
+			.click();
+
+		await expect(page.getByRole("alertdialog").getByRole("listitem")).toHaveText(
+			[
+				"the secret data in users.password_hash",
+				"sending data to any host on the internet",
+				"sending email through any mail server it chooses",
+				"creating tokens that set a user's password",
+			],
+		);
+		await page.getByRole("button", { name: "Allow" }).click();
+		await expect.poll(() => sent.length).toBe(1);
+		expect(sent[0]).toMatchObject({ approved_config_keys: ALL });
 	});
 });
 

@@ -46,9 +46,10 @@ Options:
   --paca-dir DIR      Path to Paca project directory (default: auto-detected)
   --api-url URL       API base URL (default: http://localhost)
   --api-key KEY       API key for authentication (required)
-  --approve-encryption-key
-                      Let the plugin read ENCRYPTION_KEY, which decrypts stored
-                      secrets. Without it you are asked when the plugin needs it.
+  --approve-permissions
+                      Approve every privileged permission the plugin asks for
+                      (stored secrets, any outbound host, email, passwords).
+                      Without it you are asked when the plugin needs any.
   --skip-build        Skip building (only install)
   --skip-install      Skip installing (only build)
   --go-toolchain TOOL "tinygo" (default) or "go" — most plugins build with
@@ -87,7 +88,7 @@ EOF
 # Parse arguments
 SKIP_BUILD=false
 SKIP_INSTALL=false
-APPROVE_ENCRYPTION_KEY=false
+APPROVE_PERMISSIONS=false
 GO_TOOLCHAIN="${GO_TOOLCHAIN:-tinygo}"
 
 while [[ $# -gt 0 ]]; do
@@ -108,8 +109,8 @@ while [[ $# -gt 0 ]]; do
             API_KEY="$2"
             shift 2
             ;;
-        --approve-encryption-key)
-            APPROVE_ENCRYPTION_KEY=true
+        --approve-permissions|--approve-encryption-key)
+            APPROVE_PERMISSIONS=true
             shift
             ;;
         --skip-build)
@@ -357,15 +358,22 @@ if [[ "$SKIP_INSTALL" = false ]]; then
     AUTH_HEADER="X-API-Key: $API_KEY"
     print_success "Authenticated successfully"
 
-    # A plugin that asks for ENCRYPTION_KEY gets it only if you approve.
+    # A plugin gets its privileged permissions only if you approve them.
+    REQUESTED_KEYS=$(jq -c '
+        def trim: gsub("^\\s+|\\s+$"; "");
+        [ (if (.backend.allowedConfigKeys // [] | index("ENCRYPTION_KEY")) then "ENCRYPTION_KEY" else empty end),
+          ((.backend.requestedSensitiveFields // [])[] | "sensitive_field:" + ascii_downcase),
+          (if (.backend.allowedOutboundDomains // [] | map(trim) | index("*")) then "outbound:*" else empty end),
+          ((.permissions // [])[] | select(. == "email.send" or . == "users.password_set_token.issue"))
+        ] | unique' "$PLUGIN_DIR/plugin.json")
     APPROVED_KEYS='[]'
-    if jq -e '.backend.allowedConfigKeys // [] | index("ENCRYPTION_KEY")' "$PLUGIN_DIR/plugin.json" >/dev/null; then
-        if [[ "$APPROVE_ENCRYPTION_KEY" = false ]]; then
-            read -p "$PLUGIN_ID asks to read ENCRYPTION_KEY, which decrypts stored secrets. Allow it? (y/N) " -n 1 -r || true
+    if [[ "$REQUESTED_KEYS" != "[]" ]]; then
+        if [[ "$APPROVE_PERMISSIONS" = false ]]; then
+            read -p "$PLUGIN_ID asks for $REQUESTED_KEYS (stored secrets, unrestricted network or account access). Allow? (y/N) " -n 1 -r || true
             echo
-            [[ $REPLY =~ ^[Yy]$ ]] && APPROVE_ENCRYPTION_KEY=true
+            [[ $REPLY =~ ^[Yy]$ ]] && APPROVE_PERMISSIONS=true
         fi
-        [[ "$APPROVE_ENCRYPTION_KEY" = true ]] && APPROVED_KEYS='["ENCRYPTION_KEY"]'
+        [[ "$APPROVE_PERMISSIONS" = true ]] && APPROVED_KEYS="$REQUESTED_KEYS"
     fi
 
     # Check if plugin already exists

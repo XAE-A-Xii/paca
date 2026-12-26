@@ -194,6 +194,66 @@ download() {
     fi
 }
 
+# ── Release integrity ─────────────────────────────────────────────────────────
+# Each release publishes SHA256SUMS for the files these scripts download, signed
+# by the release workflow with cosign (keyless). The scripts each ship as their
+# own download, so this block is kept identical in all of them.
+
+SIGNER_IDENTITY='^https://github\.com/Paca-AI/paca/\.github/workflows/cd\.yml@refs/tags/'
+SIGNER_ISSUER='https://token.actions.githubusercontent.com'
+
+sha256_of() {
+    if command -v sha256sum &>/dev/null; then
+        sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum &>/dev/null; then
+        shasum -a 256 "$1" | cut -d' ' -f1
+    else
+        die "Neither sha256sum nor shasum found. Install one and retry."
+    fi
+}
+
+# verify_signature DIR
+# Checks DIR/SHA256SUMS against its signature when cosign 3 or later is here.
+verify_signature() {
+    local dir="$1" major=""
+    if command -v cosign &>/dev/null; then
+        major="$(cosign version 2>&1 | sed -n 's/^GitVersion:[[:space:]]*v\([0-9]*\)\..*/\1/p')"
+    fi
+    if [[ -z "$major" || "$major" -lt 3 ]]; then
+        warn "cosign 3 or later not found — checking checksums only, not who published them."
+        return 0
+    fi
+    download "${RELEASE_BASE}/SHA256SUMS.sigstore.json" "$dir/SHA256SUMS.sigstore.json" \
+        || die "Could not download the signature of SHA256SUMS."
+    cosign verify-blob --bundle "$dir/SHA256SUMS.sigstore.json" \
+        --certificate-identity-regexp "$SIGNER_IDENTITY" \
+        --certificate-oidc-issuer "$SIGNER_ISSUER" \
+        "$dir/SHA256SUMS" \
+        || die "SHA256SUMS is not signed by Paca's release workflow. Nothing was installed."
+}
+
+# download_asset NAME DEST
+# Downloads a release file and writes it to DEST only if its checksum matches.
+download_asset() {
+    local name="$1" dest="$2" dir expected actual
+    dir="$(mktemp -d)"
+    download "${RELEASE_BASE}/${name}" "$dir/asset" || die "Failed to download ${RELEASE_BASE}/${name}"
+    if [[ "${PACA_SKIP_CHECKSUMS:-}" == "1" ]]; then
+        warn "PACA_SKIP_CHECKSUMS=1: ${name} was not verified."
+    else
+        download "${RELEASE_BASE}/SHA256SUMS" "$dir/SHA256SUMS" \
+            || die "This release has no SHA256SUMS to verify ${name} with. Releases published before checksums have none; set PACA_SKIP_CHECKSUMS=1 to install one unverified."
+        verify_signature "$dir"
+        expected="$(awk -v name="$name" '$2 == name { print $1 }' "$dir/SHA256SUMS")"
+        actual="$(sha256_of "$dir/asset")"
+        if [[ -z "$expected" || "$actual" != "$expected" ]]; then
+            die "Checksum of ${name} does not match SHA256SUMS. Nothing was installed."
+        fi
+    fi
+    cp "$dir/asset" "$dest"
+    rm -rf "$dir"
+}
+
 # set_env_var FILE VAR VALUE
 # Replaces an existing "VAR=..." line in FILE, or appends it if absent.
 # Goes through a temp file rather than `sed -i` to avoid GNU/BSD differences.
@@ -545,16 +605,22 @@ heading "Backing up and refreshing infrastructure files"
 
 TS="$(date +%s)"
 
+# Both files are downloaded and verified before either installed one changes.
+STAGE_DIR="$(mktemp -d)"
+download_asset docker-compose.yml "$STAGE_DIR/docker-compose.yml"
+download_asset Caddyfile "$STAGE_DIR/Caddyfile"
+
 cp docker-compose.yml "docker-compose.yml.bak.${TS}"
 info "Backed up docker-compose.yml → docker-compose.yml.bak.${TS}"
-download "${RELEASE_BASE}/docker-compose.yml" docker-compose.yml
+cp "$STAGE_DIR/docker-compose.yml" docker-compose.yml
 info "Downloaded the latest docker-compose.yml."
 
 if [[ -f caddy/Caddyfile ]]; then
     cp caddy/Caddyfile "caddy/Caddyfile.bak.${TS}"
     info "Backed up caddy/Caddyfile → caddy/Caddyfile.bak.${TS}"
 fi
-download "${RELEASE_BASE}/Caddyfile" caddy/Caddyfile
+cp "$STAGE_DIR/Caddyfile" caddy/Caddyfile
+rm -rf "$STAGE_DIR"
 info "Downloaded the latest caddy/Caddyfile."
 
 ENV_BACKED_UP=0
